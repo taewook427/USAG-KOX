@@ -1,6 +1,6 @@
 ## IO1
 
-통합 입출력 인터페이스 Integrated input/output interface
+안드로이드용 통합 입출력/채널링 인터페이스 Integrated Read/Write/Channeling Interface for Android
 
 #### Java
 
@@ -33,12 +33,35 @@ class IO1 {
 
     VFile GetLocal(Context context, String name)
     VFile CreateDownloadsFile(Context context, String name)
+
+    class VEvent {
+        String action;
+        Parcelable data;
+
+        VEvent(String action, Parcelable data)
+    }
+
+    MutableLiveData<Integer>[4] IntSlots
+    MutableLiveData<Long>[4] LongSlots
+    MutableLiveData<Double>[4] DoubleSlots
+    MutableLiveData<String>[4] StringSlots
+    MutableLiveData<VEvent> ToSvcBus
+    MutableLiveData<VEvent> ToMainBus
+
+    synchronized IO1 GetIO() // singleton generator
+
+    void SetInt(int index, int value)
+    void SetLong(int index, long value)
+    void SetDouble(int index, double value)
+    void SetString(int index, String value)
+    void SendToSvc(String action, Parcelable data)
+    void SendToMain(String action, Parcelable data)
 }
 ```
 
 #### Android Project
 
-```python
+```
 mainfests/
     AndroidManifest.xml #set main activity, service, permissions
 java/

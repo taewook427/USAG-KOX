@@ -1,5 +1,5 @@
 // test814a : USAG-KOX IO1
-package com.example.main;
+package com.example.main; // !! placeholder !!
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -14,6 +14,7 @@ import android.webkit.MimeTypeMap;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.documentfile.provider.DocumentFile;
+import androidx.lifecycle.MutableLiveData;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -295,4 +296,46 @@ public class IO1 {
         Uri newUri = context.getContentResolver().insert(collection, values);
         return newUri != null ? new VFile(newUri, false) : null;
     }
+
+    // Parcelable Event
+    public static class VEvent {
+        public final String action;
+        public final Parcelable data;
+
+        public VEvent(String action, Parcelable data) {
+            this.action = action;
+            this.data = data;
+        }
+    }
+
+    // Singleton creation
+    private static IO1 instance;
+    public static synchronized IO1 GetIO() {
+        if (instance == null) instance = new IO1();
+        return instance;
+    }
+
+    // Shared Memory, Input/Output Bus
+    public final MutableLiveData<Integer>[] IntSlots = new MutableLiveData[4];
+    public final MutableLiveData<Long>[] LongSlots = new MutableLiveData[4];
+    public final MutableLiveData<Double>[] DoubleSlots = new MutableLiveData[4];
+    public final MutableLiveData<String>[] StringSlots = new MutableLiveData[4];
+    public final MutableLiveData<VEvent> ToSvcBus = new MutableLiveData<>();
+    public final MutableLiveData<VEvent> ToMainBus = new MutableLiveData<>();
+    private IO1() {
+        for (int i = 0; i < 4; i++) { // init slots
+            this.IntSlots[i] = new MutableLiveData<>(0);
+            this.LongSlots[i] = new MutableLiveData<>(0L);
+            this.DoubleSlots[i] = new MutableLiveData<>(0.0);
+            this.StringSlots[i] = new MutableLiveData<>("");
+        }
+    }
+
+    // Slot Update, Message Append
+    public void SetInt(int index, int value) { if (index >= 0 && index < 4) this.IntSlots[index].postValue(value); }
+    public void SetLong(int index, long value) { if (index >= 0 && index < 4) this.LongSlots[index].postValue(value); }
+    public void SetDouble(int index, double value) { if (index >= 0 && index < 4) this.DoubleSlots[index].postValue(value); }
+    public void SetString(int index, String value) { if (index >= 0 && index < 4) this.StringSlots[index].postValue(value); }
+    public void SendToSvc(String action, Parcelable data) { this.ToSvcBus.postValue(new VEvent(action, data)); }
+    public void SendToMain(String action, Parcelable data) { this.ToMainBus.postValue(new VEvent(action, data)); }
 }
