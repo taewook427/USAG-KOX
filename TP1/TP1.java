@@ -1,5 +1,5 @@
 // test799b : USAG-KOX TP1
-package com.example.main;
+package com.example.main; // !! placeholder !!
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -23,17 +23,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class TP1 {
-    private static volatile Object DUMMY;
-
-    private static void sclear(byte[] data) {
-        java.util.Arrays.fill(data, (byte) 0);
-        DUMMY = data;
-    }
-
-    public static void ClearDummy() {
-        DUMMY = null;
-    }
-
     // Operation Mode
     public static final int MODE_MSGONLY = 0x1;
 
@@ -57,6 +46,8 @@ public class TP1 {
     public static final int STAGE_TRANSFERRING = 3;
     public static final int STAGE_COMPLETE = 4;
     public static final int STAGE_ERROR = -1;
+
+    public static long TTL_TP1 = 7200; // 2hrs
 
     // ========== Helper Functions ==========
     public static List<String> GetIPs(boolean v4only) throws Exception {
@@ -121,8 +112,7 @@ public class TP1 {
 
     private final byte[] magic = { 'U', 'T', 'P', '1' };
     private final byte[] zero8 = { 0, 0, 0, 0, 0, 0, 0, 0 };
-    private final byte[] max8 = { (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 255,
-            (byte) 255 };
+    private final byte[] max8 = { (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 255 };
 
     public TP1(int mode, boolean inMem, boolean doPad, byte[] secret, Socket conn) throws IOException {
         this.Mode = mode;
@@ -259,8 +249,8 @@ public class TP1 {
         byte[] hashSrc = concat(myPub, shs);
         byte[] hash = hm.KDF(hashSrc, nonce)[0];
         byte[] authPkt = concat(nonce, hash);
-        sclear(shs);
-        sclear(hashSrc);
+        Bencrypt.Clear(shs);
+        Bencrypt.Clear(hashSrc);
         synchronized (outLock) {
             out.write(authPkt);
             out.flush();
@@ -292,8 +282,8 @@ public class TP1 {
         shs = this.mask.XOR(this.SharedS);
         byte[] verifySrc = concat(peerPub, shs);
         byte[] verifyHash = hm.KDF(verifySrc, peerNonce)[0];
-        sclear(shs);
-        sclear(verifySrc);
+        Bencrypt.Clear(shs);
+        Bencrypt.Clear(verifySrc);
         if (!Arrays.equals(peerHash, verifyHash)) {
             util.Clear();
             throw new Exception("receiver authentication failed");
@@ -352,8 +342,8 @@ public class TP1 {
         byte[] hashSrc = concat(myPub, shs);
         byte[] myHash = hm.KDF(hashSrc, myNonce)[0];
         byte[] authPkt = concat(myNonce, myHash);
-        sclear(shs);
-        sclear(hashSrc);
+        Bencrypt.Clear(shs);
+        Bencrypt.Clear(hashSrc);
         synchronized (outLock) {
             out.write(authPkt);
             out.flush();
@@ -379,8 +369,8 @@ public class TP1 {
         shs = this.mask.XOR(this.SharedS);
         byte[] verifySrc = concat(peerPub, shs);
         byte[] verifyHash = hm.KDF(verifySrc, peerNonce)[0];
-        sclear(shs);
-        sclear(verifySrc);
+        Bencrypt.Clear(shs);
+        Bencrypt.Clear(verifySrc);
         if (!Arrays.equals(peerHash, verifyHash)) {
             util.Clear();
             throw new Exception("sender authentication failed");
@@ -451,8 +441,8 @@ public class TP1 {
 
                 byte[] opsHead = ops.Encpub(asymAlgo, hs.peerPub, hs.myPriv);
                 sm = new Bencrypt.SymMaster(ops.BodyAlgo, ops.BodyKey);
-                sclear(hs.myPriv);
-                sclear(ops.BodyKey);
+                Bencrypt.Clear(hs.myPriv);
+                Bencrypt.Clear(ops.BodyKey);
 
                 // 4. Prepare Temp Storage based on InMem
                 OutputStream tempWriter;
@@ -646,18 +636,18 @@ public class TP1 {
                 byte[] headBytes = ops.Read(tempReader, 0);
                 ops.View(headBytes);
                 ops.Decpub(hs.myPriv, hs.myPub, hs.peerPub);
-                sclear(hs.myPriv);
+                Bencrypt.Clear(hs.myPriv);
 
-                long currentTime = System.currentTimeMillis() / 1000L;
-                if (currentTime > ops.DecodeInt(ops.SmsgInfo) + 7200) {
-                    sclear(ops.BodyKey);
+                long tdiff = System.currentTimeMillis() / 1000L - ops.DecodeInt(ops.SmsgInfo);
+                if (tdiff > TTL_TP1 || tdiff < -TTL_TP1) { // session TTL (unique nonce)
+                    Bencrypt.Clear(ops.BodyKey);
                     throw new Exception("Connection timed out (session expired)");
                 }
 
                 // 6. Prepare decryption worker
                 setStage(STAGE_ENCRYPTING);
                 Bencrypt.SymMaster sm = new Bencrypt.SymMaster(ops.BodyAlgo, ops.BodyKey);
-                sclear(ops.BodyKey);
+                Bencrypt.Clear(ops.BodyKey);
 
                 // 7. Decrypt Body to Stream
                 sm.DeFile(tempReader, ops.BodySize, dst);

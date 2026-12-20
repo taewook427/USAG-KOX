@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -17,10 +16,6 @@ import (
 	"github.com/k-atusa/USAG-Lib/Bencrypt"
 	"github.com/k-atusa/USAG-Lib/Opsec"
 )
-
-var SCLEAR_BACK = func(b []byte) { clear(b) }
-
-func sclear(data []byte) { SCLEAR_BACK(data); runtime.KeepAlive(data) }
 
 const (
 	// Operation Mode
@@ -47,6 +42,8 @@ const (
 	STAGE_COMPLETE     int = 4
 	STAGE_ERROR        int = -1
 )
+
+var TTL_TP1 int64 = 7200 // 2hrs
 
 // ========== Helper Functions ==========
 func GetIPs(v4only bool) ([]string, error) {
@@ -236,14 +233,14 @@ func (p *TP1) handshakeSend() ([]byte, []byte, []byte, error) {
 	}
 
 	shs, err := p.mask.XOR(p.SharedS) // restore shared secret
-	defer sclear(shs)
+	defer Bencrypt.Clear(shs)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	hashSrc := make([]byte, 0, len(myPub)+len(shs)) // myPub + SharedS
 	hashSrc = append(hashSrc, myPub...)
 	hashSrc = append(hashSrc, shs...)
-	defer sclear(hashSrc)
+	defer Bencrypt.Clear(hashSrc)
 	hash, _, err := hm.KDF(hashSrc, nonce)
 	if err != nil {
 		return nil, nil, nil, err
@@ -291,7 +288,7 @@ func (p *TP1) handshakeSend() ([]byte, []byte, []byte, error) {
 	verifySrc := make([]byte, 0, len(peerPub)+len(shs)) // peerPub + SharedS
 	verifySrc = append(verifySrc, peerPub...)
 	verifySrc = append(verifySrc, shs...)
-	defer sclear(verifySrc)
+	defer Bencrypt.Clear(verifySrc)
 	verifyHash, _, err := hm.KDF(verifySrc, peerNonce)
 	if err != nil {
 		return nil, nil, nil, err
@@ -360,7 +357,7 @@ func (p *TP1) handshakeReceive() ([]byte, []byte, []byte, error) {
 
 	// 5. Send Receiver Auth: Nonce(8B) + Hash(32B)
 	shs, err := p.mask.XOR(p.SharedS)
-	defer sclear(shs)
+	defer Bencrypt.Clear(shs)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -368,7 +365,7 @@ func (p *TP1) handshakeReceive() ([]byte, []byte, []byte, error) {
 	hashSrc := make([]byte, 0, len(myPub)+len(shs)) // myPub + SharedS
 	hashSrc = append(hashSrc, myPub...)
 	hashSrc = append(hashSrc, []byte(shs)...)
-	defer sclear(hashSrc)
+	defer Bencrypt.Clear(hashSrc)
 	myHash, _, err := hm.KDF(hashSrc, myNonce)
 	if err != nil {
 		return nil, nil, nil, err
@@ -408,7 +405,7 @@ func (p *TP1) handshakeReceive() ([]byte, []byte, []byte, error) {
 	verifySrc := make([]byte, 0, len(peerPub)+len(shs)) // peerPub + SharedS
 	verifySrc = append(verifySrc, peerPub...)
 	verifySrc = append(verifySrc, shs...)
-	defer sclear(verifySrc)
+	defer Bencrypt.Clear(verifySrc)
 	verifyHash, _, err := hm.KDF(verifySrc, peerNonce)
 	if err != nil {
 		return nil, nil, nil, err
@@ -425,7 +422,7 @@ func (p *TP1) Send(src io.Reader, size int64, smsg string) ([]byte, []byte, erro
 	p.setStage(STAGE_HANDSHAKE)
 	p.conn.SetDeadline(time.Now().Add(30 * time.Second)) // set deadline for handshake
 	peerPub, myPub, myPriv, err := p.handshakeSend()
-	defer sclear(myPriv)
+	defer Bencrypt.Clear(myPriv)
 	p.conn.SetDeadline(time.Time{}) // clear deadline
 	if err != nil {
 		p.setStage(STAGE_ERROR)
@@ -437,7 +434,7 @@ func (p *TP1) Send(src io.Reader, size int64, smsg string) ([]byte, []byte, erro
 
 	// 2. Prepare encryption worker
 	sm := new(Bencrypt.SymMaster)
-	defer func() { sclear(sm.Key) }()
+	defer func() { Bencrypt.Clear(sm.Key) }()
 	switch p.Mode & 0xF00 {
 	case SYM_GCM1:
 		err = sm.Init("gcm1", make([]byte, 32))
@@ -602,7 +599,7 @@ func (p *TP1) Receive(dst io.Writer) ([]byte, []byte, string, error) {
 	p.setStage(STAGE_HANDSHAKE)
 	p.conn.SetDeadline(time.Now().Add(30 * time.Second)) // set deadline for handshake
 	peerPub, myPub, myPriv, err := p.handshakeReceive()
-	defer sclear(myPriv)
+	defer Bencrypt.Clear(myPriv)
 	p.conn.SetDeadline(time.Time{}) // clear deadline
 	if err != nil {
 		p.setStage(STAGE_ERROR)
@@ -709,7 +706,8 @@ func (p *TP1) Receive(dst io.Writer) ([]byte, []byte, string, error) {
 		p.setStage(STAGE_ERROR)
 		return peerPub, myPub, "", err
 	}
-	if uint64(time.Now().Unix()) > Opsec.DecodeInt(ops.SmsgInfo)+7200 { // session lasts 2hrs (unique nonce)
+	tdiff := time.Now().Unix() - int64(Opsec.DecodeInt(ops.SmsgInfo))
+	if tdiff > TTL_TP1 || tdiff < -TTL_TP1 { // session TTL (unique nonce)
 		p.setStage(STAGE_ERROR)
 		return peerPub, myPub, "", errors.New("Connection timed out")
 	}
@@ -717,7 +715,7 @@ func (p *TP1) Receive(dst io.Writer) ([]byte, []byte, string, error) {
 	// 6. Prepare decryption worker
 	p.setStage(STAGE_ENCRYPTING)
 	sm := new(Bencrypt.SymMaster)
-	defer func() { sclear(sm.Key) }()
+	defer func() { Bencrypt.Clear(sm.Key) }()
 	if err := sm.Init(ops.BodyAlgo, ops.BodyKey); err != nil {
 		p.setStage(STAGE_ERROR)
 		return peerPub, myPub, "", err
