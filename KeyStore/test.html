@@ -1,0 +1,136 @@
+<!--
+    python -m http.server 8080
+    http://localhost:8080
+-->
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KeyStore Test</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+
+        #console {
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 5px;
+            white-space: pre-wrap;
+            min-height: 400px;
+            max-height: 700px;
+            overflow-y: auto;
+            word-break: break-all;
+        }
+
+        button {
+            padding: 8px 16px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .success { color: #4caf50; }
+        .info { color: #569cd6; }
+        .error { color: #f44336; }
+    </style>
+</head>
+
+<body>
+    <h1>KeyStore Test</h1>
+    <p>
+        SECURE_MID (new):
+        <button onclick="runSet(0)">Set</button>
+        <button onclick="runGet(0)">Rename/Get</button>
+        <button onclick="runDel(0)">Delete</button>
+    </p>
+    <p>
+        SECURE_HIGH (existing):
+        <button onclick="runSet(1)">Set</button>
+        <button onclick="runGet(1)">Get</button>
+        <button onclick="runDel(1)">Delete</button>
+    </p>
+    <div id="console">Ready...</div>
+
+    <script type="module">
+        import {SECURE_MID, SECURE_HIGH, HMAC_SHA3256, SYM_GCM1, Set, Get, Delete, Rename} from './KeyStore.js';
+        window.KeyStore = {SECURE_MID, SECURE_HIGH, HMAC_SHA3256, SYM_GCM1, Set, Get, Delete, Rename};
+    </script>
+
+    <script>
+        const SERVICE = '%key:test%';
+        const enc = new TextEncoder();
+        const dec = new TextDecoder();
+        const consoleDiv = document.getElementById('console');
+        const TESTS = [0, 1]; // username, config, create&rename, secret
+        function filltests(ks) {
+            TESTS[0] = ["%user:test%", ks.SECURE_MID|ks.HMAC_SHA3256|ks.SYM_GCM1, true, enc.encode('0000000011111111')];
+            TESTS[1] = ["user-test", ks.SECURE_HIGH|ks.HMAC_SHA3256|ks.SYM_GCM1, false, enc.encode('2222222233333333')];
+        }
+
+        function log(message, color = '') {
+            if (consoleDiv.textContent === 'Ready...') consoleDiv.textContent = '';
+            const span = document.createElement('span');
+            span.textContent = message + '\n';
+            if (color) span.className = color;
+            consoleDiv.appendChild(span);
+            consoleDiv.scrollTop = consoleDiv.scrollHeight;
+            console.log(message);
+        }
+
+        function toHex(bytes) {
+            return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        async function run(label, fn) {
+            log(`[${label}] ...`, 'info');
+            try {
+                await fn(window.KeyStore);
+            } catch (e) {
+                console.error(e);
+                log(`[${label}] ERROR: ${e.message}`, 'error');
+            }
+        }
+
+        async function runSet(id) {
+            filltests(window.KeyStore);
+
+            const t = TESTS[id];
+            await run(`${t[0]} Set`, async (ks) => {
+                await ks.Set(t[1], SERVICE, t[0], t[3], t[2]);
+                log(`[${t[0]} Set] OK (create=${t[2]})`, 'success');
+            });
+        }
+
+        async function runGet(id) {
+            const t = TESTS[id];
+            if (t[2]) {
+                await run(`${t[0]} Rename`, async (ks) => {
+                    ks.Rename(SERVICE, t[0], "new-user");
+                    log(`[${t[0]} Rename] OK`, 'success');
+                });
+                t[0] = "new-user";
+            }
+            await run(`${t[0]} Get`, async (ks) => {
+                const out = await ks.Get(SERVICE, t[0]);
+                log(`  saved : ${toHex(t[3])}`);
+                log(`  out : ${toHex(out)}`);
+                log(`[${t[0]} Get] OK`, 'success');
+            });
+        }
+
+        async function runDel(id) {
+            const t = TESTS[id];
+            await run(`${t[0]} Delete`, (ks) => {
+                ks.Delete(SERVICE, t[0]);
+                log(`[${t[0]} Delete] OK`, 'success');
+            });
+        }
+    </script>
+</body>
+
+</html>

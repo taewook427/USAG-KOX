@@ -29,7 +29,9 @@ func TestMain(m *testing.M) {
 	time.Sleep(1 * time.Second)
 	Get("%test:service%", "%test:user%", print1)
 	time.Sleep(1 * time.Second)
-	print0(Delete("%test:service%", "%test:user%"))
+	print0(Rename("%test:service%", "%test:user%", "newuser"))
+	time.Sleep(1 * time.Second)
+	print0(Delete("%test:service%", "newuser"))
 	time.Sleep(1 * time.Second)
 
 	fmt.Println("testing SECURE_MID")

@@ -10,9 +10,10 @@ WebAuthn/Android Passkey Interface, Passkey specifications vary depending on the
 SECURE_MID: number
 SECURE_HIGH: number
 
-async function Set(lvl: number, service: string, user: string, secret: Uint8Array)
-async function Get(service: string, user: string): Promise<Uint8Array>
+async function Set(lvl: number, service: string, user: string, secret: Uint8Array|string, create: boolean = true, timeout: number = 120)
+async function Get(service: string, user: string, timeout: number = 120): Promise<Uint8Array>
 function Delete(service: string, user: string)
+function Rename(service: string, old: string, new: string)
 ```
 
 #### golang
@@ -25,6 +26,7 @@ SECURE_HIGH int
 func Set(lvl int, service string, user string, secret []byte, callback func(err error))
 func Get(service string, user string, callback func(secret []byte, err error))
 func Delete(service string, user string) error
+func Rename(service string, old string, new string) error
 ```
 
 #### java

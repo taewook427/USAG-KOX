@@ -31,7 +31,7 @@ const (
 	SYM_GCM1 uint32 = 0x0100
 )
 
-var TimeOut int = 90
+var TimeOut int = 120
 
 const bridgeHTML = `
 <!doctype html>
@@ -527,6 +527,31 @@ func Get(service string, user string, callback func(secret []byte, err error)) {
 
 func Delete(service string, user string) error {
 	return keyring.Delete(escapeStr(service), escapeStr(user))
+}
+
+func Rename(service string, olduser string, newuser string) error {
+	// load old record
+	escSvc, escOld, escNew := escapeStr(service), escapeStr(olduser), escapeStr(newuser)
+	raw, err := keyring.Get(escSvc, escOld)
+	if err != nil {
+		return err
+	}
+	if escOld == escNew {
+		return nil
+	}
+
+	// store new record
+	if _, err := keyring.Get(escSvc, escNew); err == nil {
+		return errors.New("target user already exists")
+	} else if !errors.Is(err, keyring.ErrNotFound) {
+		return err
+	}
+	if err := keyring.Set(escSvc, escNew, raw); err != nil {
+		return err
+	}
+
+	// delete old record
+	return keyring.Delete(escSvc, escOld)
 }
 
 func runSet(lvl uint32, service string, user string, secret []byte) error {
