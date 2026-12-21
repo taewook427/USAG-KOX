@@ -33,6 +33,9 @@ class IO1 {
 
     VFile GetLocal(Context context, String name)
     VFile CreateDownloadsFile(Context context, String name)
+    byte[] ReadFile(Context context, String name)
+    void WriteFile(Context context, String name, byte[] data)
+    void WriteFile(Context context, String name, String data)
 
     class VEvent {
         String action;

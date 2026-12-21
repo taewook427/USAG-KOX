@@ -22,13 +22,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 // USAG-IO1, supports Android15+ (API 35+)
 public class IO1 {
-
     // Abstract File for processing both external and internal storage
     public static class VFile implements Parcelable {
         public static final int TYPE_FILE = 0;
@@ -255,10 +255,7 @@ public class IO1 {
         return null;
     }
 
-    /**
-     * Access to App Internal Storage
-     * @param name File/Folder name, empty or null means root dir
-     */
+    // Get VFile from local file
     public static VFile GetLocal(Context context, String name) {
         File baseDir = context.getFilesDir();
         if (name == null || name.isEmpty()) {
@@ -268,10 +265,7 @@ public class IO1 {
         }
     }
 
-    /**
-     * Make new file to Public Download
-     * @param name name of file to be created
-     */
+    // Create file to Downloads folder
     public static VFile CreateDownloadsFile(Context context, String name) {
         ContentValues values = new ContentValues();
 
@@ -295,6 +289,27 @@ public class IO1 {
         Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
         Uri newUri = context.getContentResolver().insert(collection, values);
         return newUri != null ? new VFile(newUri, false) : null;
+    }
+
+    // Read data directly from local file
+    public static byte[] ReadFile(Context context, String name) throws IOException {
+        File file = new File(context.getFilesDir(), name);
+        try (FileInputStream fis = new FileInputStream(file)) {
+            return fis.readAllBytes();
+        }
+    }
+
+    // Write binary data directly to local file
+    public static void WriteFile(Context context, String name, byte[] data) throws IOException {
+        File file = new File(context.getFilesDir(), name);
+        try (FileOutputStream fos = new FileOutputStream(file)) {
+            fos.write(data);
+        }
+    }
+
+    // Write string data directly to local file
+    public static void WriteFile(Context context, String name, String data) throws IOException {
+        WriteFile(context, name, data.getBytes(StandardCharsets.UTF_8));
     }
 
     // Parcelable Event
