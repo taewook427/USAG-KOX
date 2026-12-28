@@ -45,8 +45,8 @@ int SECURE_MID
 int SECURE_HIGH
 
 interface Callback {
-    void onSuccess(byte[] result);
-    void onError(Exception error);
+    void onSuccess(int level, byte[] result);
+    void onError(int level, Exception error);
     void onClear(byte[] data);
 }
 

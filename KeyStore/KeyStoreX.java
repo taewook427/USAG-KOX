@@ -41,8 +41,8 @@ public final class KeyStoreX {
 
     // callback of Set/Get
     public interface Callback {
-        void onSuccess(byte[] result);
-        void onError(Exception error);
+        void onSuccess(int level, byte[] result);
+        void onError(int level, Exception error);
         void onClear(byte[] data); // just wipes binary
     }
 
@@ -53,25 +53,27 @@ public final class KeyStoreX {
         // check parameter validity
         if (callback == null) return;
         if (activity == null || user == null || user.isEmpty() || plain == null || lvl == null || lvl.length == 0) {
-            HandleMain.post(() -> callback.onError(new IllegalArgumentException("invalid arguments")));
+            HandleMain.post(() -> callback.onError(-1, new IllegalArgumentException("invalid arguments")));
             return;
         }
         for (int level : lvl) {
             if (!checkLevel(level)) {
-                HandleMain.post(() -> callback.onError(new IllegalArgumentException("invalid security level")));
+                HandleMain.post(() -> callback.onError(-1, new IllegalArgumentException("invalid security level")));
                 return;
             }
         }
 
         byte[] data = plain.clone();
         ThreadSvc.execute(() -> {
+            int currentLvl = -1;
             try {
                 // try for each level
                 KeyStore ks;
                 Exception lastError = null;
                 for (int level : lvl) {
-                    level = level & 0x000f;
-                    if (level != SECURE_LOW && BiometricManager.from(activity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
+                    currentLvl = level;
+                    int lvlFlag = level & 0x000f;
+                    if (lvlFlag != SECURE_LOW && BiometricManager.from(activity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
                         lastError = new GeneralSecurityException("BIOMETRIC_STRONG unavailable");
                         continue;
                     }
@@ -88,17 +90,18 @@ public final class KeyStoreX {
                                 .setKeySize(KEY_SIZE * 8)
                                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE);
-                        if (level != SECURE_LOW) { // set BIOMETRIC_STRONG
+                        if (lvlFlag != SECURE_LOW) { // set BIOMETRIC_STRONG
                             spec.setUserAuthenticationRequired(true).setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG).setInvalidatedByBiometricEnrollment(true);
                         }
-                        if (level == SECURE_HIGH) spec.setIsStrongBoxBacked(true); // set STRONG_BOX
+                        if (lvlFlag == SECURE_HIGH) spec.setIsStrongBoxBacked(true); // set STRONG_BOX
 
                         // get key and check config
                         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER);
                         generator.init(spec.build());
                         SecretKey key = generator.generateKey();
-                        int actualLevel = getLevel(key);
-                        if (actualLevel < level) throw new GeneralSecurityException("key level mismatch");
+                        level = getLevel(key); // update with actual level
+                        if ((level & 0x000f) < lvlFlag) throw new GeneralSecurityException("key level mismatch");
+                        currentLvl = (currentLvl & ~0x000f) | (level & 0x000f); // update flag
 
                         // make cipher (with biometric)
                         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
@@ -107,7 +110,7 @@ public final class KeyStoreX {
                         if (iv == null || iv.length != IV_SIZE) {
                             throw new GeneralSecurityException("invalid GCM IV");
                         }
-                        authCrypt(activity, user, cipher, data, iv, actualLevel, true, callback);
+                        authCrypt(activity, user, cipher, data, iv, currentLvl, true, callback);
                         return;
                     } catch (Exception e) {
                         ks = KeyStore.getInstance(KEYSTORE_PROVIDER);
@@ -118,9 +121,10 @@ public final class KeyStoreX {
                 }
                 throw new GeneralSecurityException("no requested security level is available", lastError);
             } catch (Exception e) {
+                int tempLvl = currentLvl;
                 HandleMain.post(() -> {
                     callback.onClear(data);
-                    callback.onError(e);
+                    callback.onError(tempLvl, e);
                 });
             }
         });
@@ -130,30 +134,32 @@ public final class KeyStoreX {
         // check parameter validity
         if (callback == null) return;
         if (activity == null || user == null || user.isEmpty() || encrypted == null || encrypted.length < IV_SIZE + TAG_SIZE) {
-            HandleMain.post(() -> callback.onError(new IllegalArgumentException("invalid arguments")));
+            HandleMain.post(() -> callback.onError(-1, new IllegalArgumentException("invalid arguments")));
             return;
         }
 
         byte[] data = encrypted.clone();
         ThreadSvc.execute(() -> {
+            int currentLvl = -1;
             try {
                 // load keystore, check level
                 KeyStore ks = KeyStore.getInstance(KEYSTORE_PROVIDER);
                 ks.load(null);
                 if (!ks.containsAlias(user)) throw new GeneralSecurityException("key not found");
                 SecretKey key = (SecretKey) ks.getKey(user, null);
-                int level = getLevel(key);
+                currentLvl = getLevel(key);
 
                 // split [IV 12B][ENC][TAG 16B]
                 byte[] iv = Arrays.copyOfRange(data, 0, IV_SIZE);
                 byte[] body = Arrays.copyOfRange(data, IV_SIZE, data.length);
                 Cipher cipher = Cipher.getInstance(TRANSFORMATION);
                 cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_SIZE * 8, iv));
-                authCrypt(activity, user, cipher, body, null, level, false, callback);
+                authCrypt(activity, user, cipher, body, null, currentLvl, false, callback);
             } catch (Exception e) {
+                int tempLvl = currentLvl;
                 HandleMain.post(() -> {
                     callback.onClear(data);
-                    callback.onError(e);
+                    callback.onError(tempLvl, e);
                 });
             }
         });
@@ -195,8 +201,8 @@ public final class KeyStoreX {
     }
 
     private static void authCrypt(FragmentActivity activity, String user, Cipher cipher, byte[] input, byte[] iv, int level, boolean encrypt, Callback callback) {
-        if (level == SECURE_LOW) { // no biometric
-            cipherCrypt(user, cipher, input, iv, encrypt, callback);
+        if ((level & 0x000f) == SECURE_LOW) { // no biometric
+            cipherCrypt(user, cipher, input, iv, level, encrypt, callback);
             return;
         }
 
@@ -210,18 +216,18 @@ public final class KeyStoreX {
                                 if (authorized == null) {
                                     HandleMain.post( () -> {
                                         callback.onClear(input);
-                                        callback.onError(new GeneralSecurityException("authenticated Cipher unavailable"));
+                                        callback.onError(level, new GeneralSecurityException("authenticated Cipher unavailable"));
                                     });
                                     return;
                                 }
-                                ThreadSvc.execute(() -> cipherCrypt(user, authorized, input, iv, encrypt, callback));
+                                ThreadSvc.execute(() -> cipherCrypt(user, authorized, input, iv, level, encrypt, callback));
                             }
 
                             @Override
                             public void onAuthenticationError(int code, CharSequence message) {
                                 HandleMain.post( () -> {
                                     callback.onClear(input);
-                                    callback.onError(new GeneralSecurityException("biometric auth failed: " + message));
+                                    callback.onError(level, new GeneralSecurityException("biometric auth failed: " + message));
                                 });
                             }
                         });
@@ -234,13 +240,13 @@ public final class KeyStoreX {
             } catch (Exception e) {
                 HandleMain.post(() -> {
                     callback.onClear(input);
-                    callback.onError(e);
+                    callback.onError(level, e);
                 });
             }
         });
     }
 
-    private static void cipherCrypt(String user, Cipher cipher, byte[] input, byte[] iv, boolean encrypt, Callback callback) {
+    private static void cipherCrypt(String user, Cipher cipher, byte[] input, byte[] iv, int level, boolean encrypt, Callback callback) {
         try {
             cipher.updateAAD(user.getBytes(StandardCharsets.UTF_8));
             byte[] output = cipher.doFinal(input);
@@ -253,12 +259,12 @@ public final class KeyStoreX {
             byte[] result = output;
             HandleMain.post(() -> {
                 callback.onClear(input);
-                callback.onSuccess(result);
+                callback.onSuccess(level, result);
             });
         } catch (Exception e) {
             HandleMain.post(() -> {
                 callback.onClear(input);
-                callback.onError(e);
+                callback.onError(level, e);
             });
         }
     }
