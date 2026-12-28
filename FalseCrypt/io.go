@@ -337,6 +337,7 @@ func (cb *ChunkBalancer) Init(meta *ChunkMeta) {
 	ln2Sq := math.Pow(math.Log(2), 2)
 	cidNum := max(uint64(math.Round(float64(8*meta.BfSize)*ln2Sq/(-math.Log(fpRate)))), 1)
 	cb.bf.Init(cidNum, fpRate)
+	cb.Log("INFO", "CB.Init", errors.New("units loaded successfully"))
 	cb.opReady.Store(true) // can operate now
 
 	// load all CIDs into bloom filter
@@ -372,6 +373,7 @@ func (cb *ChunkBalancer) Init(meta *ChunkMeta) {
 			return // halt if BloomFilter init fails
 		}
 	}
+	cb.Log("INFO", "CB.Init", errors.New("bloomfilter loaded successfully"))
 	cb.bfReady.Store(true)
 }
 
@@ -632,7 +634,7 @@ func (cb *ChunkBalancer) getUnitsOrd(cid []byte) []int {
 	g1 := binary.LittleEndian.Uint64(cid[0:8])
 	g2 := binary.LittleEndian.Uint64(cid[8:16])
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		res[i] = i
 
 		// SplitMix64
