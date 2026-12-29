@@ -1,5 +1,5 @@
 // test817c : FalseCrypt
-package com.example.main;
+package com.example.main; // !! placeholder !!
 
 /*
 * external library zstd-jni is required
@@ -30,17 +30,6 @@ import org.bouncycastle.crypto.macs.HMac;
 import org.bouncycastle.crypto.params.KeyParameter;
 
 public class FalseCrypt {
-    private static volatile Object DUMMY;
-
-    private static void sclear(byte[] data) {
-        java.util.Arrays.fill(data, (byte) 0);
-        DUMMY = data;
-    }
-
-    public static void ClearDummy() {
-        DUMMY = null;
-    }
-
     // Helper Functions
     public static byte[] Compress(byte[] data) {
         if (data == null)
@@ -108,7 +97,7 @@ public class FalseCrypt {
                 mp.put("wauth", this.WriteAuth);
                 return new Opsec().EncodeCfg(mp);
             } finally {
-                sclear(ck);
+                Bencrypt.Clear(ck);
             }
         }
 
@@ -151,7 +140,7 @@ public class FalseCrypt {
                 cipher.init(Cipher.ENCRYPT_MODE, secretKey);
                 return cipher.doFinal(temp);
             } finally {
-                sclear(key);
+                Bencrypt.Clear(key);
             }
         }
     }
@@ -289,7 +278,7 @@ public class FalseCrypt {
                     synchronized (tw) {
                         tw.Write("struct", sDat, 0644);
                     }
-                    sclear(sDat);
+                    Bencrypt.Clear(sDat);
                 } catch (Throwable t) {
                     asyncErrors[0] = t;
                 }
@@ -303,7 +292,7 @@ public class FalseCrypt {
                     synchronized (tw) {
                         tw.Write("meta", mDat, 0644);
                     }
-                    sclear(mDat);
+                    Bencrypt.Clear(mDat);
                 } catch (Throwable t) {
                     asyncErrors[1] = t;
                 }
@@ -316,7 +305,7 @@ public class FalseCrypt {
                     synchronized (tw) {
                         tw.Write("user", uDat, 0644);
                     }
-                    sclear(uDat);
+                    Bencrypt.Clear(uDat);
                 } catch (Throwable t) {
                     asyncErrors[2] = t;
                 }
@@ -335,7 +324,7 @@ public class FalseCrypt {
                 if (err != null) {
                     byte[] garbage = tw.Close();
                     tw.close();
-                    sclear(garbage);
+                    Bencrypt.Clear(garbage);
                     throw new Exception("PEVFS packing internal " + err.toString(), err);
                 }
             }
@@ -385,7 +374,7 @@ public class FalseCrypt {
                     Opsec.PadFile(dst, padLen);
                 }
             } finally {
-                sclear(tarData);
+                Bencrypt.Clear(tarData);
                 tarData = null;
             }
         }
@@ -424,7 +413,7 @@ public class FalseCrypt {
                     }
                 }
             } finally {
-                sclear(tarData);
+                Bencrypt.Clear(tarData);
                 tarData = null;
             }
 
@@ -440,7 +429,7 @@ public class FalseCrypt {
                 } catch (Throwable t) {
                     asyncErrors[0] = t;
                 } finally {
-                    sclear(components[0]);
+                    Bencrypt.Clear(components[0]);
                     components[0] = null;
                 }
             });
@@ -455,7 +444,7 @@ public class FalseCrypt {
                 } catch (Throwable t) {
                     asyncErrors[1] = t;
                 } finally {
-                    sclear(components[1]);
+                    Bencrypt.Clear(components[1]);
                     components[1] = null;
                 }
             });
@@ -469,7 +458,7 @@ public class FalseCrypt {
                 } catch (Throwable t) {
                     asyncErrors[2] = t;
                 } finally {
-                    sclear(components[2]);
+                    Bencrypt.Clear(components[2]);
                     components[2] = null;
                 }
             });
@@ -535,7 +524,7 @@ public class FalseCrypt {
 
                 byte[] unmaskedKey = this.Mask.XOR(targetKey);
                 buf.write(unmaskedKey); // write unmasked key
-                sclear(unmaskedKey);
+                Bencrypt.Clear(unmaskedKey);
 
                 ByteBuffer.wrap(temp).order(ByteOrder.LITTLE_ENDIAN).putLong(meta.Size);
                 buf.write(temp); // 8B Size
@@ -601,7 +590,7 @@ public class FalseCrypt {
                     buf.get(unmaskedKey);
 
                     byte[] maskedKey = this.Mask.XOR(unmaskedKey);
-                    sclear(unmaskedKey);
+                    Bencrypt.Clear(unmaskedKey);
                     System.arraycopy(maskedKey, 0, meta.Key, 0, maskedKey.length);
 
                     // write size, encsize

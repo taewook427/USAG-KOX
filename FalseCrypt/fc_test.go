@@ -159,6 +159,7 @@ func TestMain(m *testing.M) {
 		Paths:    []string{"a", "b", "c", "d"},
 		Caps:     []int64{1048576, 1048576, 1048576, 1048576},
 		Weights:  []float32{1.0, 1.5, 2.0, 2.5},
+		ReadKey:  []byte("test_read_key"),
 		WriteKey: []byte("test_write_key"),
 	}
 	jsonStr, errSave := metaSource.Save()
@@ -182,7 +183,7 @@ func TestMain(m *testing.M) {
 
 	// Write chunks
 	cids := make([][]byte, 32)
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		cids[i] = pevfs.Account.GetCID(1000001, uint32(i))
 		_ = cb.WriteChunk(cids[i], []byte(fmt.Sprintf("chunk_data_%d", i)))
 	}
@@ -192,7 +193,7 @@ func TestMain(m *testing.M) {
 	bfCheck := new(BloomFilter)
 	errBf := bfCheck.Import(bfData)
 	allExist := true
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		if !bfCheck.Test(cids[i]) {
 			allExist = false
 		}
@@ -201,7 +202,7 @@ func TestMain(m *testing.M) {
 
 	// Read chunks
 	readOk := true
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		dat, _ := cb.ReadChunk(cids[i])
 		if !bytes.Equal(dat, []byte(fmt.Sprintf("chunk_data_%d", i))) {
 			readOk = false
@@ -211,7 +212,7 @@ func TestMain(m *testing.M) {
 
 	// Delete chunks (8)
 	delOk := true
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		err := cb.DelChunk(cids[i])
 		ok := checkChunkFile(cids[i])
 		if err != nil || ok {
@@ -241,7 +242,7 @@ func TestMain(m *testing.M) {
 	err = cb.TrimEmpty()
 	time.Sleep(1200 * time.Millisecond)
 	fCount := 0
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		ok := checkChunkFile(cids[i])
 		if ok {
 			fCount++

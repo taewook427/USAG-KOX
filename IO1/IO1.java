@@ -1,5 +1,5 @@
 // test814a : USAG-KOX IO1
-package com.example.main;
+package com.example.main; // !! placeholder !!
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -14,6 +14,7 @@ import android.webkit.MimeTypeMap;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.documentfile.provider.DocumentFile;
+import androidx.lifecycle.MutableLiveData;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -21,13 +22,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 // USAG-IO1, supports Android15+ (API 35+)
 public class IO1 {
-
     // Abstract File for processing both external and internal storage
     public static class VFile implements Parcelable {
         public static final int TYPE_FILE = 0;
@@ -254,10 +255,7 @@ public class IO1 {
         return null;
     }
 
-    /**
-     * Access to App Internal Storage
-     * @param name File/Folder name, empty or null means root dir
-     */
+    // Get VFile from local file
     public static VFile GetLocal(Context context, String name) {
         File baseDir = context.getFilesDir();
         if (name == null || name.isEmpty()) {
@@ -267,10 +265,7 @@ public class IO1 {
         }
     }
 
-    /**
-     * Make new file to Public Download
-     * @param name name of file to be created
-     */
+    // Create file to Downloads folder
     public static VFile CreateDownloadsFile(Context context, String name) {
         ContentValues values = new ContentValues();
 
@@ -295,4 +290,67 @@ public class IO1 {
         Uri newUri = context.getContentResolver().insert(collection, values);
         return newUri != null ? new VFile(newUri, false) : null;
     }
+
+    // Read data directly from local file
+    public static byte[] ReadFile(Context context, String name) throws IOException {
+        File file = new File(context.getFilesDir(), name);
+        try (FileInputStream fis = new FileInputStream(file)) {
+            return fis.readAllBytes();
+        }
+    }
+
+    // Write binary data directly to local file
+    public static void WriteFile(Context context, String name, byte[] data) throws IOException {
+        File file = new File(context.getFilesDir(), name);
+        try (FileOutputStream fos = new FileOutputStream(file)) {
+            fos.write(data);
+        }
+    }
+
+    // Write string data directly to local file
+    public static void WriteFile(Context context, String name, String data) throws IOException {
+        WriteFile(context, name, data.getBytes(StandardCharsets.UTF_8));
+    }
+
+    // Parcelable Event
+    public static class VEvent {
+        public final String action;
+        public final Parcelable data;
+
+        public VEvent(String action, Parcelable data) {
+            this.action = action;
+            this.data = data;
+        }
+    }
+
+    // Singleton creation
+    private static IO1 instance;
+    public static synchronized IO1 GetIO() {
+        if (instance == null) instance = new IO1();
+        return instance;
+    }
+
+    // Shared Memory, Input/Output Bus
+    public final MutableLiveData<Integer>[] IntSlots = new MutableLiveData[4];
+    public final MutableLiveData<Long>[] LongSlots = new MutableLiveData[4];
+    public final MutableLiveData<Double>[] DoubleSlots = new MutableLiveData[4];
+    public final MutableLiveData<String>[] StringSlots = new MutableLiveData[4];
+    public final MutableLiveData<VEvent> ToSvcBus = new MutableLiveData<>();
+    public final MutableLiveData<VEvent> ToMainBus = new MutableLiveData<>();
+    private IO1() {
+        for (int i = 0; i < 4; i++) { // init slots
+            this.IntSlots[i] = new MutableLiveData<>(0);
+            this.LongSlots[i] = new MutableLiveData<>(0L);
+            this.DoubleSlots[i] = new MutableLiveData<>(0.0);
+            this.StringSlots[i] = new MutableLiveData<>("");
+        }
+    }
+
+    // Slot Update, Message Append
+    public void SetInt(int index, int value) { if (index >= 0 && index < 4) this.IntSlots[index].postValue(value); }
+    public void SetLong(int index, long value) { if (index >= 0 && index < 4) this.LongSlots[index].postValue(value); }
+    public void SetDouble(int index, double value) { if (index >= 0 && index < 4) this.DoubleSlots[index].postValue(value); }
+    public void SetString(int index, String value) { if (index >= 0 && index < 4) this.StringSlots[index].postValue(value); }
+    public void SendToSvc(String action, Parcelable data) { this.ToSvcBus.postValue(new VEvent(action, data)); }
+    public void SendToMain(String action, Parcelable data) { this.ToMainBus.postValue(new VEvent(action, data)); }
 }

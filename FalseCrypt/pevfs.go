@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -19,10 +18,6 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 )
-
-var SCLEAR_BACK = func(b []byte) { clear(b) }
-
-func sclear(data []byte) { SCLEAR_BACK(data); runtime.KeepAlive(data) }
 
 // Helpers
 func Compress(data []byte) []byte {
@@ -67,7 +62,7 @@ func (u *VUser) pack() ([]byte, error) {
 
 	mp["cpad"] = u.CIDpad
 	ck, err := u.mask.XOR(u.CIDkey)
-	defer sclear(ck)
+	defer Bencrypt.Clear(ck)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +93,7 @@ func (u *VUser) unpack(data []byte) error {
 func (u *VUser) GetCID(uid uint64, idx uint32) []byte {
 	// get key and temp buffer
 	key, err := u.mask.XOR(u.CIDkey)
-	defer sclear(key)
+	defer Bencrypt.Clear(key)
 	if err != nil {
 		return nil
 	}
@@ -277,7 +272,7 @@ func (p *PEVFS) Pack(hkey []byte, salt []byte, msg string, dst io.Writer) error 
 			return
 		}
 		sDat := sBuf.Bytes()
-		defer sclear(sDat)
+		defer Bencrypt.Clear(sDat)
 
 		// write structure data
 		mu.Lock()
@@ -301,7 +296,7 @@ func (p *PEVFS) Pack(hkey []byte, salt []byte, msg string, dst io.Writer) error 
 			return
 		}
 		mDat := mBuf.Bytes()
-		defer sclear(mDat)
+		defer Bencrypt.Clear(mDat)
 
 		// write metadata
 		mu.Lock()
@@ -324,7 +319,7 @@ func (p *PEVFS) Pack(hkey []byte, salt []byte, msg string, dst io.Writer) error 
 			errU = err
 			return
 		}
-		defer sclear(uDat)
+		defer Bencrypt.Clear(uDat)
 
 		// write user data
 		mu.Lock()
@@ -336,7 +331,7 @@ func (p *PEVFS) Pack(hkey []byte, salt []byte, msg string, dst io.Writer) error 
 	wg.Wait()
 	if errU != nil || errS != nil || errM != nil {
 		temp, _ := tw.Close()
-		sclear(temp)
+		Bencrypt.Clear(temp)
 		if errU != nil {
 			return errU
 		}
@@ -348,7 +343,7 @@ func (p *PEVFS) Pack(hkey []byte, salt []byte, msg string, dst io.Writer) error 
 
 	// 1. get tar1 packed body
 	tarData, err := tw.Close()
-	defer sclear(tarData)
+	defer Bencrypt.Clear(tarData)
 	if err != nil {
 		return err
 	}
@@ -358,10 +353,10 @@ func (p *PEVFS) Pack(hkey []byte, salt []byte, msg string, dst io.Writer) error 
 	ops.Init()
 	defer ops.Clear()
 	ops.Msg = msg
-	ops.MsgInfo = salt
+	ops.MsgInfo = bytes.Clone(salt)
 
 	sm := new(Bencrypt.SymMaster)
-	defer func() { sclear(sm.Key) }()
+	defer func() { Bencrypt.Clear(sm.Key) }()
 	if err := sm.Init("gcmx1", make([]byte, 32)); err != nil {
 		return err
 	}
@@ -370,7 +365,7 @@ func (p *PEVFS) Pack(hkey []byte, salt []byte, msg string, dst io.Writer) error 
 	ops.BodyAlgo = "gcmx1"
 	ops.BodyInfo = []byte("tar1")
 
-	header, err := ops.Encpw("sha3", hkey, nil)
+	header, err := ops.Encpw("sha3", hkey, nil) // sha3: hkey is long random
 	if err != nil {
 		return err
 	}
@@ -464,7 +459,7 @@ func (p *PEVFS) packMeta(buf *bytes.Buffer, node VFile) error {
 			return err
 		}
 		buf.Write(key) // unmasked key
-		sclear(key)
+		Bencrypt.Clear(key)
 		binary.LittleEndian.PutUint64(temp[:], meta.Size)
 		buf.Write(temp[:]) // 8B Size
 		binary.LittleEndian.PutUint64(temp[:], meta.EncSize)
@@ -497,7 +492,7 @@ func (p *PEVFS) Unpack(hkey []byte, src io.Reader) error {
 
 	// 2. Decrypt body (tar1 data)
 	sm := new(Bencrypt.SymMaster)
-	defer func() { sclear(sm.Key) }()
+	defer func() { Bencrypt.Clear(sm.Key) }()
 	if err := sm.Init(ops.BodyAlgo, ops.BodyKey); err != nil {
 		return err
 	}
@@ -510,7 +505,7 @@ func (p *PEVFS) Unpack(hkey []byte, src io.Reader) error {
 	// 3. Read tar sequentially and extract components
 	tr := new(Star.TarReader)
 	if err := tr.Init(tarData); err != nil {
-		sclear(tarData)
+		Bencrypt.Clear(tarData)
 		return err
 	}
 
@@ -528,7 +523,7 @@ func (p *PEVFS) Unpack(hkey []byte, src io.Reader) error {
 		}
 	}
 	tr.Close()
-	sclear(tarData)
+	Bencrypt.Clear(tarData)
 
 	// 4. Unpack components in parallel
 	var wg sync.WaitGroup
@@ -545,7 +540,7 @@ func (p *PEVFS) Unpack(hkey []byte, src io.Reader) error {
 		}()
 
 		if structDat != nil {
-			defer sclear(structDat)
+			defer Bencrypt.Clear(structDat)
 			_, root, err := p.unpackStruct(structDat, 0, len(structDat), 0)
 			if err != nil {
 				errS = err
@@ -565,7 +560,7 @@ func (p *PEVFS) Unpack(hkey []byte, src io.Reader) error {
 		}()
 
 		if metaDat != nil {
-			defer sclear(metaDat)
+			defer Bencrypt.Clear(metaDat)
 			p.Meta = make(map[uint64]VMeta)
 			if err := p.unpackMeta(metaDat); err != nil {
 				errM = err
@@ -584,7 +579,7 @@ func (p *PEVFS) Unpack(hkey []byte, src io.Reader) error {
 		}()
 
 		if userDat != nil {
-			defer sclear(userDat)
+			defer Bencrypt.Clear(userDat)
 			if err := p.Account.unpack(userDat); err != nil {
 				errU = err
 				return
@@ -676,7 +671,7 @@ func (p *PEVFS) unpackMeta(data []byte) error {
 				return err
 			}
 			maskedKey, err := p.Mask.XOR(unmaskedKey)
-			sclear(unmaskedKey)
+			Bencrypt.Clear(unmaskedKey)
 			if err != nil {
 				return err
 			}

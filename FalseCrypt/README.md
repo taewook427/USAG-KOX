@@ -89,9 +89,12 @@ interface VirtualIO {
 struct ChunkMeta {
     MainPath string
     BfSize   uint64
+
     Paths    []string
     Caps     []int64
     Weights  []float32
+
+    ReadKey []byte
     WriteKey []byte
 
     func Init(json string) error

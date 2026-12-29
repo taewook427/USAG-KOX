@@ -1,9 +1,13 @@
-// go build -ldflags="-H windowsgui -s -w" -trimpath -o test.exe test.go
-package main
+// go test -c -ldflags="-s -w" -trimpath -o test.exe .
+package BaseUI
 
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -12,7 +16,6 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/k-atusa/USAG-Lib/Bencrypt"
-	"github.com/taewook427/USAG-KOX/BaseUI"
 	"github.com/taewook427/USAG-KOX/TP1"
 )
 
@@ -60,9 +63,9 @@ func sendBytes(w fyne.Window, data []byte, mask *Bencrypt.Masker) {
 	}, w)
 }
 
-func main() {
+func TestMain(m *testing.M) {
 	myApp := app.New()
-	myApp.Settings().SetTheme(&BaseUI.U1Theme{})
+	myApp.Settings().SetTheme(&U1Theme{})
 	w := myApp.NewWindow("BaseUI Components Test")
 	w.Resize(fyne.NewSize(800, 600))
 
@@ -78,16 +81,16 @@ func main() {
 	list.OnSelected = func(id widget.ListItemID) { selectedIdx = int(id) }
 	list.OnUnselected = func(id widget.ListItemID) { selectedIdx = -1 }
 
-	btnAddFiles := widget.NewButton("Add Files", func() { BaseUI.ListAddFile(list, &targets) })
-	btnAddFolder := widget.NewButton("Add Dir", func() { BaseUI.ListAddFolder(list, &targets) })
+	btnAddFiles := widget.NewButton("Add Files", func() { ListAddFile(list, &targets) })
+	btnAddFolder := widget.NewButton("Add Dir", func() { ListAddFolder(list, &targets) })
 	btnDelSel := widget.NewButton("Delete", func() {
 		if selectedIdx >= 0 {
-			BaseUI.ListDelTgt(list, &targets, selectedIdx)
+			ListDelTgt(list, &targets, selectedIdx)
 			list.UnselectAll()
 		}
 	})
 	btnDelAll := widget.NewButton("Reset", func() {
-		BaseUI.ListDelTgt(list, &targets, len(targets))
+		ListDelTgt(list, &targets, len(targets))
 		list.UnselectAll()
 	})
 
@@ -98,16 +101,21 @@ func main() {
 	mask := Bencrypt.GetMasker(-1)
 	var keyFile []byte
 	lblKF := widget.NewLabel("[0B 00000000] keyfile not selected")
+	mapKF := make(map[string][]byte)
+	mapKF["key1"], _ = mask.XOR([]byte("test-key-1"))
+	mapKF["key2"], _ = mask.XOR([]byte("test-key-2"))
 
-	btnSelectKF := widget.NewButton("Select", func() { BaseUI.SelectKF(lblKF, &keyFile, mask) })
+	btnSelectKF := widget.NewButton("Select", func() { SelectKF(lblKF, &keyFile, mask) })
 	entPortKF := widget.NewEntry()
 	entPortKF.SetPlaceHolder("port/secret: 8001/...")
-	btnReceiveKF := widget.NewButton("Receive", func() { BaseUI.ReceiveKF(w, lblKF, entPortKF, &keyFile, mask) })
+	btnReceiveKF := widget.NewButton("Receive", func() { ReceiveKF(w, lblKF, entPortKF, &keyFile, mask) })
 	btnSendKF := widget.NewButton("Send Data", func() { sendBytes(w, keyFile, mask) })
+	selKF := widget.NewSelect([]string{"key1", "key2"}, func(s string) { ChooseKF(lblKF, &keyFile, s, mapKF, mask) })
+	selKF.PlaceHolder = "Choose"
 
 	boxKF := container.NewVBox(
 		lblKF,
-		container.NewGridWithColumns(4, btnSelectKF, entPortKF, btnReceiveKF, btnSendKF),
+		container.NewGridWithColumns(5, btnSelectKF, entPortKF, btnReceiveKF, btnSendKF, selKF),
 	)
 	cardKF := widget.NewCard("2. KeyFile", "", boxKF)
 
@@ -116,10 +124,10 @@ func main() {
 	var pubKey []byte
 	lblPub := widget.NewLabel("[0B 00000000] pubkey not selected")
 
-	btnSelectPub := widget.NewButton("Select", func() { BaseUI.SelectPub(lblPub, &pubKey, basic, mask) })
+	btnSelectPub := widget.NewButton("Select", func() { SelectPub(lblPub, &pubKey, basic, mask) })
 	entPortPub := widget.NewEntry()
 	entPortPub.SetPlaceHolder("port/secret: 8002/...")
-	btnReceivePub := widget.NewButton("Receive", func() { BaseUI.ReceivePub(w, lblPub, entPortPub, &pubKey, mask) })
+	btnReceivePub := widget.NewButton("Receive", func() { ReceivePub(w, lblPub, entPortPub, &pubKey, mask) })
 	btnSendPub := widget.NewButton("Send Data", func() { sendBytes(w, pubKey, mask) })
 
 	boxPub := container.NewVBox(
@@ -128,12 +136,41 @@ func main() {
 	)
 	cardPub := widget.NewCard("3. Public Key", "", boxPub)
 
-	// 4. layout
+	// 4. memory view
+	chkSvTxt := widget.NewCheck("TxtOnly", nil)
+	chkSecure := widget.NewCheck("Secure", nil)
+	btnMemView := widget.NewButton("MemView", func() {
+		paths, err := ZenityMultiFiles("")
+		if err != nil {
+			dialog.ShowError(err, w)
+			return
+		}
+
+		fileDataMap := make(map[string][]byte)
+		for _, path := range paths {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				dialog.ShowError(err, w)
+				continue
+			}
+			fileDataMap[filepath.Base(path)] = data
+		}
+
+		viewer := new(MemView)
+		writeBack := func(name string, updatedData []byte) {
+			dialog.ShowInformation("Virtual Write", fmt.Sprintf("writed %s (%d B)", name, len(updatedData)), w)
+		}
+		viewer.Main(myApp, "Memory Viewer", fileDataMap, writeBack, chkSvTxt.Checked, chkSecure.Checked, -1)
+	})
+	boxMV := container.NewGridWithColumns(3, chkSvTxt, chkSecure, btnMemView)
+	cardMV := widget.NewCard("4. MemView", "", boxMV)
+
+	// 5. layout
 	split := container.NewVSplit(
 		cardList,
-		container.NewVBox(cardKF, cardPub),
+		container.NewVBox(cardKF, cardPub, cardMV),
 	)
-	split.Offset = 0.5
+	split.Offset = 0.35
 	w.SetContent(container.NewPadded(split))
 	w.ShowAndRun()
 }

@@ -1,0 +1,174 @@
+<!--
+    python -m http.server 8080
+    http://localhost:8080
+-->
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+        #console {
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 5px;
+            white-space: pre-wrap;
+            min-height: 300px;
+            overflow-y: auto;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        .success {
+            color: #4caf50;
+        }
+        .info {
+            color: #569cd6;
+        }
+        .warn {
+            color: #cca700;
+        }
+        .error {
+            color: #f44336;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Library Test</h1>
+    <p>test will be executed on your browser</p>
+    <button id="runBtn" onclick="runTest()" disabled>(Loading...)</button>
+    <br><br>
+    <div id="console">Loading module...</div>
+
+    <script type="module">
+        const btn = document.getElementById('runBtn');
+        const consoleDiv = document.getElementById('console');
+        try {
+            const {MAC_SHA3256, MAC_SHA3512, TTL_TP2, MkOrders, TP2} = await import('./TP2.js');
+            window.LibTest = { MAC_SHA3256, MAC_SHA3512, TTL_TP2, MkOrders, TP2 };
+            btn.textContent = '(Run Test)';
+            btn.disabled = false;
+            consoleDiv.textContent = 'Ready...';
+        } catch (e) {
+            console.error(e);
+            consoleDiv.textContent = `Module load failed: ${e.message}`;
+        }
+    </script>
+
+    <script>
+        const consoleDiv = document.getElementById('console');
+        function log(message, color = '') {
+            const span = document.createElement('span');
+            span.textContent = message + "\n";
+            if (color) span.className = color;
+            consoleDiv.appendChild(span);
+            consoleDiv.scrollTop = consoleDiv.scrollHeight;
+            console.log(message);
+        }
+
+        function readTimeLE(mac) {
+            const view = new DataView(mac.buffer, mac.byteOffset, mac.byteLength);
+            return view.getUint32(12, true) * 0x100000000 + view.getUint32(8, true);
+        }
+
+        function writeTimeLE(mac, ts) {
+            const view = new DataView(mac.buffer, mac.byteOffset, mac.byteLength);
+            view.setUint32(8, ts % 0x100000000, true);
+            view.setUint32(12, Math.floor(ts / 0x100000000), true);
+        }
+
+        async function expectFail(label, fn, expectedMsg) {
+            try {
+                await fn();
+            } catch (e) {
+                log(`good fail (${label}: ${e.message})`, "success");
+                return;
+            }
+            throw new Error(`${label}: expected fail (${expectedMsg})`);
+        }
+
+        async function runTest() {
+            consoleDiv.innerHTML = "";
+            log("--- Start Test ---", "info");
+
+            try {
+                const {MAC_SHA3256, MAC_SHA3512, TTL_TP2, MkOrders, TP2} = window.LibTest;
+                const enc = new TextEncoder();
+                const key = enc.encode("0123456789abcdef0123456789abcdef");
+                const modes = [MAC_SHA3256, MAC_SHA3512];
+                const small = enc.encode("hello TP2");
+                const large = new Uint8Array(4 * 1024 * 1024).fill(0x41);
+
+                // MkOrders test
+                const om = MkOrders(["SELECT", "UPDATE", "DELETE"]);
+                for (const [k, v] of Object.entries(om)) {
+                    log(`${k}: ${v}`);
+                }
+
+                for (const m of modes) {
+                    log(`\nTest mode: ${m.toString(16)}`, "warn");
+                    const tp = new TP2(m, key);
+
+                    // Success 0: length 0 (with time check)
+                    const before = Math.floor(Date.now() / 1000);
+                    const mac0 = await tp.Sign(0, null);
+                    const after = Math.floor(Date.now() / 1000);
+                    const ts = readTimeLE(mac0);
+                    if (ts < before || ts > after) {
+                        throw new Error(`timestamp ${ts} not in [${before}, ${after}]`);
+                    }
+                    let ok = await tp.Verify(0, new Uint8Array(0), mac0);
+                    if (ok !== true) throw new Error(`Verify(empty) got ${ok}`);
+                    log(`Success 0 (empty): ${ok}`, "success");
+
+                    // Success 1: length < 32 (Uint8Array sign -> string verify)
+                    const mac1 = await tp.Sign(0, small);
+                    ok = await tp.Verify(0, "hello TP2", mac1);
+                    if (ok !== true) throw new Error(`Verify(small) got ${ok}`);
+                    log(`Success 1 (small): ${ok}`, "success");
+
+                    // Success 2: large payload (4 MiB)
+                    const mac2 = await tp.Sign(0, large);
+                    ok = await tp.Verify(0, large, mac2);
+                    if (ok !== true) throw new Error(`Verify(large) got ${ok}`);
+                    log(`Success 2 (4 MiB): ${ok}`, "success");
+
+                    // Fail 0: TTL expired
+                    const mac3 = await tp.Sign(0, small);
+                    let temp = new Uint8Array(mac3);
+                    writeTimeLE(temp, Math.floor(Date.now() / 1000) - TTL_TP2 - 1);
+                    await expectFail("TTL expired", () => tp.Verify(0, small, temp), "mac expired");
+
+                    // Fail 1: corrupted MAC
+                    temp = new Uint8Array(mac3);
+                    temp[temp.length - 1] ^= 0x01;
+                    await expectFail("corrupted MAC", () => tp.Verify(0, small, temp), "authentication failed");
+
+                    // Fail 2: corrupted data
+                    await expectFail("corrupted data", () => tp.Verify(0, "hello_TP2", mac3), "authentication failed");
+
+                    // Fail 3: replay nonce
+                    await expectFail("replay nonce", () => tp.Verify(0, small, mac1), "replayed nonce");
+                }
+            } catch (e) {
+                console.error(e);
+                log(`ERROR: ${e.message}`, "error");
+                log(e.stack || "", "error");
+            }
+            log("\n--- End Test ---", "info");
+        }
+    </script>
+</body>
+
+</html>
