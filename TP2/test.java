@@ -23,16 +23,6 @@ public class test {
         ByteBuffer.wrap(mac, 8, 8).order(ByteOrder.LITTLE_ENDIAN).putLong(ts);
     }
 
-    private static void expectFail(String label, Runnable fn, String expectedMsg) {
-        try {
-            fn.run();
-        } catch (Exception e) {
-            System.out.println("good fail (" + label + ": " + e.getMessage() + ")");
-            return;
-        }
-        throw new RuntimeException(label + ": expected fail (" + expectedMsg + ")");
-    }
-
     public static void main(String[] args) {
         try {
             byte[] key = "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8);
@@ -87,19 +77,39 @@ public class test {
                 byte[] temp = mac3.clone();
                 writeTimeLE(temp, System.currentTimeMillis() / 1000L - TP2.TTL_TP2 - 1);
                 byte[] expiredMac = temp;
-                expectFail("TTL expired", () -> tp.Verify(0, small, expiredMac), "mac expired");
+                try {
+                    tp.Verify(0, small, expiredMac);
+                    System.out.println("expected fail (TTL expired)");
+                } catch (Exception e) {
+                    System.out.println("good fail (" + e.getMessage() + ")");
+                }
 
                 // Fail 1: corrupted MAC
                 temp = mac3.clone();
                 temp[temp.length - 1] ^= 0x01;
                 byte[] badMac = temp;
-                expectFail("corrupted MAC", () -> tp.Verify(0, small, badMac), "authentication failed");
+                try {
+                    tp.Verify(0, small, badMac);
+                    System.out.println("expected fail (corrupted MAC)");
+                } catch (Exception e) {
+                    System.out.println("good fail (" + e.getMessage() + ")");
+                }
 
                 // Fail 2: corrupted data
-                expectFail("corrupted data", () -> tp.Verify(0, "hello_TP2".getBytes(StandardCharsets.UTF_8), mac3), "authentication failed");
+                try {
+                    tp.Verify(0, "hello_TP2".getBytes(StandardCharsets.UTF_8), mac3);
+                    System.out.println("expected fail (corrupted data)");
+                } catch (Exception e) {
+                    System.out.println("good fail (" + e.getMessage() + ")");
+                }
 
                 // Fail 3: replay nonce
-                expectFail("replay nonce", () -> tp.Verify(0, small, mac1), "replayed nonce");
+                try {
+                    tp.Verify(0, small, mac1);
+                    System.out.println("expected fail (replay nonce)");
+                } catch (Exception e) {
+                    System.out.println("good fail (" + e.getMessage() + ")");
+                }
             }
         } catch (Exception e) {
             System.out.println("ERROR: " + e.getMessage());

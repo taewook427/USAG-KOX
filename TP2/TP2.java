@@ -77,7 +77,7 @@ public class TP2 {
     }
 
     // Signs data, not updates nonce map
-    public byte[] Sign(int order, byte[] data) {
+    public byte[] Sign(int order, byte[] data) throws Exception {
         // check init validity, hash data
         if (this.Mode == 0 || this.mask == null || this.mac == null) {
             throw new IllegalStateException("TP2 not initialized");
@@ -111,7 +111,7 @@ public class TP2 {
     }
 
     // Verifies mac, updates nonce map
-    public boolean Verify(int order, byte[] data, byte[] mac) {
+    public boolean Verify(int order, byte[] data, byte[] mac) throws Exception {
         // check init and format validity
         if (this.Mode == 0 || this.mask == null || this.mac == null) {
             throw new IllegalStateException("TP2 not initialized");

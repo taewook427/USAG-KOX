@@ -36,6 +36,24 @@ struct TP2 {
     func Sign(order uint8, data []byte) ([]byte, error)
     func Verify(order uint8, data []byte, mac []byte) (bool, error)
 }
+
+func RegisterLog(path string, toutsec int)
+func ClearLog()
+
+var ERR_NOTINIT error
+var ERR_INVALIDKEY error
+var ERR_NOTEXISTS error
+struct DirectDB {
+    func Init(basedir string, layer int) error
+    func Read(key []byte, name string) ([]byte, error)
+    func Write(key []byte, name string, data []byte) error
+    func ReadStr(key []byte, name string) (string, error)
+    func WriteStr(key []byte, name string, data string) error
+    func Exists(key []byte, name string) bool
+    func Delete(key []byte, name string) error
+    func Path(key []byte, name string, ensure bool) (string, error)
+    func Trim() error
+}
 ```
 
 #### Java
@@ -59,3 +77,10 @@ class TP2 {
 - Mac is `[mode 1B][order 1B][random 6B][time 8B][hash][hmac]` format, with `[time%64k 2B][random 6B]` should be unique in all message inside TTL
 - HMAC signature signs `[mode][order][random][time][hash]`
 - Hash function is determined by mode, and data is first hashed and then processed
+
+#### DirectDB
+
+- In Golang, some server assist functions are also packed
+- It is a DB that uses file system directly, with key-value structure
+- Use random-like key, and length of key/name should be shorter than 128B
+- DB layer determines how many nodes it can handle, about `256^(L+1)`

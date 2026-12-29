@@ -10,4 +10,4 @@ Universal Security Assistant Gear - Ko Extension
 - KeyStore: WebAuthn/Android 패스키 인터페이스. WebAuthn/Android Passkey Interface.
 - TP1: 근거리 네트워크에서 데이터/zip파일을 종단간 암호화로 전송하는 프로토콜. Protocol for end-to-end encrypted transfer of data or ZIP files over a local area network.
 - TP2: 공유 키와 HMAC 기반 메세지 인증 프로토콜. Message authenticator protocol based on shared key and HMAC.
-~ - TP3: HTTP 네트워크에서 TLS처럼 보안 기능을 추가해주는 프로토콜. Protocol that adds security features like TLS, over HTTP network. ~
+- TP3: HTTP 네트워크에서 TLS처럼 보안 기능을 추가해주는 프로토콜. Protocol that adds security features like TLS, over HTTP network.

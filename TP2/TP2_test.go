@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"log"
 	"testing"
 	"time"
 )
@@ -107,5 +108,77 @@ func TestTP2(t *testing.T) {
 		} else {
 			fmt.Printf("good fail (%v)\n", err)
 		}
+	}
+
+	// logger test
+	RegisterLog("./test.txt", -1)
+	defer ClearLog()
+	log.Println("Hello, world!")
+
+	// DirectDB test
+	key, small = []byte("ABCD"), []byte("Hello, world!")
+	var db DirectDB
+	if err := db.Init("./db", -1); err != nil {
+		t.Fatal(err)
+	}
+
+	// DB read/write
+	if err := db.Write(key, "bin", small); err != nil {
+		t.Fatal(err)
+	}
+	got0, err := db.Read(key, "bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(string(got0))
+	if err := db.WriteStr(key, "txt", "테스트 메세지 1"); err != nil {
+		t.Fatal(err)
+	}
+	got1, err := db.ReadStr(key, "txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(got1)
+
+	// Cross-layer read
+	var db2 DirectDB
+	if err := db2.Init(db.Base, 1); err != nil {
+		t.Fatal(err)
+	}
+	got2, err := db2.ReadStr(key, "txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(got2)
+
+	// Exists/Path/Delete/Trim
+	if !db.Exists(key, "txt") || !db.Exists(key, "") {
+		t.Fatal("Exists returned false")
+	}
+	got3, err := db.Path(key, "txt", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(got3)
+	got4, err := db.Path(key[2:], "bin", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(got4, db.Exists(key[2:], ""))
+
+	if err := db.Delete(key, "txt"); err != nil {
+		t.Fatal(err)
+	}
+	if db.Exists(key, "txt") {
+		t.Fatal("txt still exists")
+	}
+	if err := db.Delete(key, ""); err != nil {
+		t.Fatal(err)
+	}
+	if db.Exists(key, "") {
+		t.Fatal("dir still exists")
+	}
+	if err := db.Trim(); err != nil {
+		t.Fatal(err)
 	}
 }
