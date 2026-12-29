@@ -4,7 +4,7 @@ WebAuthn/Android 패스키 인터페이스, 언어와 운용환경에 따라 패
 
 WebAuthn/Android Passkey Interface, Passkey specifications vary depending on the language and OS
 
-#### javascript
+#### JavaScript
 
 ```js
 SECURE_MID: number
@@ -20,7 +20,7 @@ function Delete(service: string, user: string)
 function Rename(service: string, old: string, new: string)
 ```
 
-#### golang
+#### Golang
 
 ```go
 SECURE_LOW uint32
@@ -37,7 +37,7 @@ func Delete(service string, user string) error
 func Rename(service string, old string, new string) error
 ```
 
-#### java
+#### Java
 
 ```java
 int SECURE_LOW
