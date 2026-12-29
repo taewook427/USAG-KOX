@@ -54,6 +54,18 @@ struct DirectDB {
     func Path(key []byte, name string, ensure bool) (string, error)
     func Trim() error
 }
+
+func SaveOffset(path string, offset int64, stream io.Reader) (int64, error)
+func StartErrRate()
+func StopErrRate()
+func CountErrRate(ep10 int64) bool
+func ServeError(w http.ResponseWriter, err string, code int, dolog bool)
+func ServeACME(w http.ResponseWriter, r *http.Request)
+func ServeCert(name string, pubpath string, privpath string)
+func HandleCORS(next http.Handler) http.Handler
+func HandleCSP(next http.Handler) http.Handler
+func HandleHTTP(addr string, handler http.Handler) *http.Server
+func HandleHTTPS(addr string, handler http.Handler, tlscfg *tls.Config) *http.Server
 ```
 
 #### Java

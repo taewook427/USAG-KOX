@@ -2,17 +2,27 @@
 package TP2
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/k-atusa/USAG-Lib/Bencrypt"
@@ -220,7 +230,7 @@ func (p *TP2) Verify(order uint8, data []byte, mac []byte) (bool, error) {
 	return true, nil
 }
 
-// ===== Custom Logger =====
+// ===== Multiout Logger =====
 func RegisterLog(path string, timeout int) {
 	loginst.Close()
 	loginst.Init(path, timeout)
@@ -596,4 +606,353 @@ func (db *DirectDB) Trim() error {
 		return nil
 	}
 	return walk(db.Base)
+}
+
+// ===== Server assist =====
+func SaveOffset(path string, offset int64, stream io.Reader) (int64, error) {
+	if offset < 0 {
+		return 0, errors.New("invalid offset")
+	}
+	if stream == nil {
+		return 0, errors.New("invalid stream")
+	}
+
+	// open file to write
+	flags := os.O_WRONLY
+	if offset == 0 {
+		flags |= os.O_CREATE
+	}
+	out, err := os.OpenFile(path, flags, 0644)
+	if err != nil {
+		if offset > 0 && errors.Is(err, os.ErrNotExist) {
+			return 0, errors.New("file to append not exists")
+		}
+		return 0, err
+	}
+
+	// check filesize and offset
+	info, err := out.Stat()
+	if err != nil {
+		out.Close()
+		return 0, err
+	}
+	if offset > info.Size() {
+		out.Close()
+		return 0, fmt.Errorf("offset %d exceeds filesize %d", offset, info.Size())
+	}
+
+	// change seek offset and copy
+	if err := out.Truncate(offset); err != nil {
+		out.Close()
+		return 0, err
+	}
+	if _, err := out.Seek(offset, io.SeekStart); err != nil {
+		out.Close()
+		return 0, err
+	}
+	written, err := io.Copy(out, stream)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	return written, err
+}
+
+var ErrRate atomic.Int64 // error in 10s
+var onErrRate atomic.Bool
+
+func StartErrRate() {
+	if !onErrRate.CompareAndSwap(false, true) {
+		return
+	}
+	ErrRate.Store(0)
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if !onErrRate.Load() {
+				return
+			}
+			ErrRate.Store(0)
+		}
+	}()
+}
+
+func StopErrRate() {
+	onErrRate.Store(false)
+}
+
+func CountErrRate(ep10 int64) bool {
+	if ep10 <= 0 {
+		ep10 = 2048
+	}
+	return ErrRate.Load() > ep10
+}
+
+var ServeErrMs int = 500
+
+func ServeError(w http.ResponseWriter, err string, code int, dolog bool) {
+	if code == 404 && onErrRate.Load() { // count 404 for now
+		ErrRate.Add(1)
+	}
+	time.Sleep(time.Duration(ServeErrMs) * time.Millisecond)
+	if dolog {
+		log.Printf("[ERROR %d] %s", code, err)
+	}
+	http.Error(w, err, code)
+}
+
+var DirACME string
+
+func ServeACME(w http.ResponseWriter, r *http.Request) {
+	// check API validity
+	if DirACME == "" {
+		ServeError(w, "Not Found", http.StatusNotFound, false)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		ServeError(w, "Method Not Allowed", http.StatusMethodNotAllowed, false)
+		return
+	}
+	token, ok := strings.CutPrefix(r.URL.Path, "/.well-known/acme-challenge/")
+	if !ok {
+		ServeError(w, "Not Found", http.StatusNotFound, true)
+		return
+	}
+	if token == "" || token == "." || token == ".." || strings.ContainsAny(token, "/\\") {
+		ServeError(w, "Invalid Token", http.StatusBadRequest, true)
+		return
+	}
+
+	// open in root and serve
+	f, err := os.OpenInRoot(DirACME, token)
+	if err != nil {
+		ServeError(w, "Token Not Found", http.StatusNotFound, true)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		ServeError(w, "Token Not Found", http.StatusNotFound, true)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, "", info.ModTime(), f)
+}
+
+func ServeCert(name string, pubpath string, privpath string) {
+	// generate ECDSA P-384 private key (upgrade to PQC later)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		log.Printf("ServeCert keygen failed %v", err)
+		return
+	}
+	if name == "" {
+		name = "K-ATUSA Programming Club"
+	}
+
+	// set certificate validity
+	notBefore := time.Now()
+	notAfter := notBefore.Add(365 * 24 * time.Hour)
+
+	// make certificate template
+	template := x509.Certificate{
+		SerialNumber: nil,
+		Subject: pkix.Name{
+			CommonName:   "localhost",
+			Organization: []string{name},
+		},
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.IPv6loopback},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+
+	// create self-signed certificate and marshal private key
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &priv.PublicKey, priv)
+	if err != nil {
+		log.Printf("ServeCert create cert failed %v", err)
+		return
+	}
+	keyDER, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		log.Printf("ServeCert key marshal failed %v", err)
+		return
+	}
+
+	// write certificate and private key
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	if err := os.WriteFile(pubpath, certPEM, 0644); err != nil {
+		log.Printf("ServeCert write public %v", err)
+		return
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	if err := os.WriteFile(privpath, keyPEM, 0600); err != nil {
+		log.Printf("ServeCert write private %v", err)
+		return
+	}
+}
+
+var CORS_Flags [4]bool = [4]bool{true, true, false, false} // enabled, blockTraversal, allowCredentials, varyOrigin
+var CORS_Opts [5][2]string = [5][2]string{
+	{"Access-Control-Allow-Origin", "*"},
+	{"Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS"},
+	{"Access-Control-Allow-Headers", "*"},
+	{"Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length"},
+	{"Access-Control-Max-Age", ""},
+} // Origin, Methods, Headers, Expose, MaxAge
+
+var CSP_Flags [3]bool = [3]bool{true, true, false} // enabled, noSniff, reportOnly
+var CSP_Opts [13][2]string = [13][2]string{
+	{"default-src", "'self'"},
+	{"script-src", "'self' 'wasm-unsafe-eval'"},
+	{"style-src", "'self' 'unsafe-inline' https://fonts.googleapis.com"},
+	{"font-src", "'self' https://fonts.gstatic.com"},
+	{"img-src", "'self' blob: data:"},
+	{"media-src", "'self' blob:"},
+	{"object-src", "'self' blob:"},
+	{"frame-src", "'self' blob:"},
+	{"connect-src", "'self' blob:"},
+	{"worker-src", "'self' blob:"},
+	{"base-uri", "'none'"},
+	{"frame-ancestors", "'self'"},
+	{"report-uri", ""},
+}
+var CSP_CDN []string = []string{"https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://esm.sh"} // trusted CDNs
+var CSP_Overwrite string = ""                                                                                 // CSP policy to overwrite
+
+func HandleCORS(next http.Handler) http.Handler {
+	f, opts, repl := CORS_Flags, CORS_Opts, strings.NewReplacer("%2e", ".", "%2E", ".", "%5c", "\\", "%5C", "\\", "%00", "\x00")
+	if !f[0] && !f[1] {
+		return next // return directly if not enabled
+	}
+
+	// make allowed origin list
+	origin := strings.TrimSpace(opts[0][1])
+	var allow []string
+	if origin != "*" {
+		for o := range strings.SplitSeq(origin, ",") {
+			if o = strings.TrimSpace(o); o != "" {
+				allow = append(allow, o)
+			}
+		}
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// block path traversal
+		if f[1] {
+			if s := repl.Replace(r.URL.Path + " " + r.URL.RawPath); strings.Contains(s, "..") || strings.ContainsAny(s, "\\\x00") {
+				http.Error(w, "Directory Traversal Detected", http.StatusBadRequest)
+				return
+			}
+		}
+		// no CORS attatch
+		if !f[0] {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// attatch Vary
+		h, matched := w.Header(), ""
+		if f[3] {
+			h.Add("Vary", "Origin")
+		}
+		// attatch Origin
+		if origin == "*" {
+			matched = "*"
+		} else if req := r.Header.Get("Origin"); req != "" {
+			for _, o := range allow {
+				if strings.EqualFold(o, req) {
+					matched = req
+					break
+				}
+			}
+		} else if len(allow) == 1 {
+			matched = allow[0]
+		}
+		// attatch CORS header
+		if matched != "" {
+			h.Set(opts[0][0], matched)
+			for _, kv := range opts[1:4] {
+				if kv[1] != "" {
+					h.Set(kv[0], kv[1])
+				}
+			}
+			if f[2] {
+				h.Set("Access-Control-Allow-Credentials", "true")
+			}
+			if r.Method == http.MethodOptions && opts[4][1] != "" {
+				h.Set(opts[4][0], opts[4][1])
+			}
+		}
+		// reply OPTIONS
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func HandleCSP(next http.Handler) http.Handler {
+	// set CSP header
+	f, name, policy := CSP_Flags, "Content-Security-Policy", CSP_Overwrite
+	if f[2] {
+		name += "-Report-Only"
+	}
+	// assemble CSP policy
+	if !f[0] {
+		policy = ""
+	} else if policy == "" {
+		cdn, parts := strings.Join(strings.Fields(strings.Join(CSP_CDN, " ")), " "), []string{}
+		for _, d := range CSP_Opts {
+			if d[1] != "" {
+				if cdn != "" && d[1] != "'none'" && strings.Contains(" script-src style-src font-src img-src connect-src ", " "+d[0]+" ") {
+					d[1] += " " + cdn
+				}
+				parts = append(parts, d[0]+" "+d[1])
+			}
+		}
+		policy = strings.Join(parts, "; ")
+	}
+	// no CSP attatch
+	if !f[1] && policy == "" {
+		return next
+	}
+	// attatch CSP header
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f[1] {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+		}
+		if policy != "" {
+			w.Header().Set(name, policy)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+var HANDLE_CFG [5]int = [5]int{60, 360, 600, 180, 1 << 20} // headerTO, readTO, writeTO, idleTO, headerLimit
+
+func HandleHTTP(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: time.Duration(HANDLE_CFG[0]) * time.Second,
+		ReadTimeout:       time.Duration(HANDLE_CFG[1]) * time.Second,
+		WriteTimeout:      time.Duration(HANDLE_CFG[2]) * time.Second,
+		IdleTimeout:       time.Duration(HANDLE_CFG[3]) * time.Second,
+		MaxHeaderBytes:    HANDLE_CFG[4],
+	}
+}
+
+func HandleHTTPS(addr string, handler http.Handler, tlscfg *tls.Config) *http.Server {
+	if tlscfg == nil {
+		tlscfg = new(tls.Config)
+	}
+	srv := HandleHTTP(addr, handler)
+	srv.TLSConfig = tlscfg
+	return srv
 }
