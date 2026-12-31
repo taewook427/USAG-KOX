@@ -76,11 +76,30 @@ func GetPath() string {
 }
 
 func CleanPath(path string) string {
-	replaceChars := []string{"\\", "/", ":", "*", "?", "\"", "<", ">", "|"}
-	for _, char := range replaceChars {
-		path = strings.ReplaceAll(path, char, "_")
+	if path == "" {
+		return ""
 	}
-	return path
+	allDots := true
+	out := []byte(path)
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		if c != '.' {
+			allDots = false
+		}
+		if c < 0x20 {
+			out[i] = '_'
+		} else {
+			switch c {
+			case '\\', '/', ':', '*', '?', '"', '<', '>', '|', 0x7f:
+				out[i] = '_'
+			}
+		}
+	}
+	if allDots {
+		return strings.Repeat("_", len(path))
+	} else {
+		return string(out)
+	}
 }
 
 func TempPath() string {
