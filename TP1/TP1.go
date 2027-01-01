@@ -3,6 +3,7 @@ package TP1
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -312,7 +313,7 @@ func (p *TP1) handshakeSend() ([]byte, []byte, []byte, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if !bytes.Equal(peerHash, verifyHash) {
+	if !hmac.Equal(peerHash, verifyHash) {
 		return nil, nil, nil, errors.New("receiver authentication failed")
 	}
 	return peerPub, myPub, myPriv, nil
@@ -429,7 +430,7 @@ func (p *TP1) handshakeReceive() ([]byte, []byte, []byte, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if !bytes.Equal(peerHash, verifyHash) {
+	if !hmac.Equal(peerHash, verifyHash) {
 		return nil, nil, nil, errors.New("sender authentication failed")
 	}
 	return peerPub, myPub, myPriv, nil
