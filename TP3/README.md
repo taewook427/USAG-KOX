@@ -7,6 +7,23 @@ Protocol that adds security features like TLS, over HTTP network
 #### JavaScript
 
 ```js
+STAGE_NONE: number
+STAGE_STARTED: number
+STAGE_M1SENT: number
+STAGE_M2SENT: number
+STAGE_M3SENT: number
+STAGE_ERROR: number
+
+class TP3Client {
+    Status: number
+    Mode: number
+    UID: Uint8Array
+
+    async function HandshakeM1(m1, sign, secret, verify): Promise<Uint8Array>
+    async function HandshakeM3(m3)
+    async function Encrypt(data): Promise<Uint8Array>
+    async function Decrypt(data): Promise<Uint8Array>
+}
 ```
 
 #### Golang

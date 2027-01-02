@@ -1,0 +1,172 @@
+<!-- run with go test code -->
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Test</title>
+    <style>
+        body {
+            max-width: 960px;
+            margin: 32px auto;
+            padding: 0 20px;
+            color: #202124;
+            font: 15px/1.6 system-ui, sans-serif;
+        }
+        h1 { margin-bottom: 8px; }
+        #status { margin: 16px 0; font-weight: 600; }
+        button {
+            padding: 8px 16px;
+            border: 1px solid #777;
+            border-radius: 4px;
+            background: #f7f7f7;
+            color: inherit;
+            cursor: pointer;
+        }
+        button:disabled { cursor: default; opacity: .55; }
+        pre {
+            min-height: 180px;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background: #f8f8f8;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+    </style>
+</head>
+<body>
+    <h1>Library Test</h1>
+    <p>test will be executed on your browser</p>
+    <button id="start" type="button">Start</button>
+    <div id="status">waiting...</div>
+    <pre id="log"></pre>
+
+    <script type="module">
+        const secret = new TextEncoder().encode("1234");
+        const payloads = [
+            new Uint8Array(0),
+            new TextEncoder().encode("hello TP3"),
+            new Uint8Array(4 * 1024 * 1024).fill(0x41)
+        ];
+        const logBox = document.getElementById("log");
+        const statusBox = document.getElementById("status");
+        const startButton = document.getElementById("start");
+
+        function writeLog(message) {
+            logBox.textContent += `[${new Date().toLocaleTimeString()}] ${message}\n`;
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        function equalBytes(a, b) {
+            if (a.length !== b.length) return false;
+            for (let i = 0; i < a.length; i++) {
+                if (a[i] !== b[i]) return false;
+            }
+            return true;
+        }
+
+        function formatUID(uid) {
+            return Array.from(uid, value => value.toString(16).padStart(2, "0")).join("");
+        }
+
+        async function httpPost(path, body) {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 60 * 1000);
+            try {
+                const response = await fetch(path, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/octet-stream" },
+                    body,
+                    cache: "no-store",
+                    signal: controller.signal
+                });
+                const data = new Uint8Array(await response.arrayBuffer());
+                if (!response.ok) {
+                    const detail = new TextDecoder().decode(data);
+                    throw new Error(`${path} HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+                }
+                return data;
+            } finally {
+                clearTimeout(timeout);
+            }
+        }
+
+        async function runClient(TP3Client, STAGE_M3SENT, verify) {
+            const tag = `[CLI ${location.host} verify=${verify}]`;
+            writeLog(`${tag} start`);
+
+            // 1. request M1
+            const m1Resp = await httpPost("/m1", new Uint8Array(0));
+            if (m1Resp.length < 4) {
+                throw new Error(`${tag} /m1 response too short: ${m1Resp.length}`);
+            }
+            const m1Len = new DataView(m1Resp.buffer, m1Resp.byteOffset, m1Resp.byteLength).getUint32(0, true);
+            if (m1Len > m1Resp.length - 4) {
+                throw new Error(`${tag} /m1 invalid length: ${m1Len} (body=${m1Resp.length})`);
+            }
+            const m1 = m1Resp.subarray(4, 4 + m1Len);
+            const sign = m1Resp.subarray(4 + m1Len);
+
+            // 2. HandshakeM1 -> send M2
+            const cli = new TP3Client();
+            const cliSecret = verify ? secret : null;
+            const em2 = await cli.HandshakeM1(m1, sign, cliSecret, verify);
+            const em3 = await httpPost("/m2", em2);
+
+            // 3. HandshakeM3
+            await cli.HandshakeM3(em3);
+            if (cli.Status !== STAGE_M3SENT) {
+                throw new Error(`${tag} unexpected stage: ${cli.Status}`);
+            }
+
+            // 4. mirror tests
+            for (const payload of payloads) {
+                const encReq = await cli.Encrypt(payload);
+                const encResp = await httpPost("/echo", encReq);
+                const plain = await cli.Decrypt(encResp);
+                if (!equalBytes(payload, plain)) {
+                    throw new Error(`${tag} echo mismatch (${payload.length})`);
+                }
+                writeLog(`${tag} (${payload.length}B) ok`);
+            }
+            writeLog(`${tag} done (uid=${formatUID(cli.UID)})`);
+        }
+
+        async function runTests() {
+            startButton.disabled = true;
+            logBox.textContent = "";
+            statusBox.textContent = "running tests...";
+            writeLog(`server is ${location.host}`);
+
+            try {
+                // Load TP3, run two clients
+                const TP3 = await import(`/TP3.js?nocache=${Date.now()}`);
+                const results = await Promise.allSettled([
+                    runClient(TP3.TP3Client, TP3.STAGE_M3SENT, true),
+                    runClient(TP3.TP3Client, TP3.STAGE_M3SENT, false)
+                ]);
+
+                let allOk = true;
+                for (let i = 0; i < results.length; i++) {
+                    const verify = i === 0;
+                    const result = results[i];
+                    if (result.status === "rejected") {
+                        allOk = false;
+                        writeLog(`[CLI ${location.host} verify=${verify}] failed: ${result.reason?.message || result.reason}`);
+                    }
+                }
+                statusBox.textContent = allOk ? "Test Success" : "Test Failed";
+                writeLog(allOk ? "TP3 test completed successfully" : "TP3 test completed with failures");
+
+            } catch (e) {
+                statusBox.textContent = "Test Execution Error";
+                writeLog(`fatal: ${e?.message || e}`);
+            } finally {
+                startButton.disabled = false;
+            }
+        }
+        startButton.addEventListener("click", runTests);
+    </script>
+</body>
+</html>

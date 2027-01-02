@@ -277,6 +277,9 @@ func TestTP3(t *testing.T) {
 			mode: MAC_SHA3512 | HASH_ARG2_ST | SYM_GCMX1 | ASYM_PQC1,
 		},
 	}
+	for _, sp := range specs {
+		fmt.Println("http://" + sp.addr)
+	}
 
 	// 1. start both servers concurrently
 	servers := make([]*mirrorServer, len(specs))

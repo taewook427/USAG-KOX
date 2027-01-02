@@ -231,10 +231,28 @@ func (p *TP2) Verify(order uint8, data []byte, mac []byte) (bool, error) {
 }
 
 // ===== Multiout Logger =====
-func RegisterLog(path string, timeout int) {
+func RegisterLog(path string, outnm string) {
+	var o1 io.Writer = nil
+	var o2 io.Writer = nil
+	switch outnm {
+	case "stdout":
+		o1 = os.Stdout
+	case "stderr":
+		o1 = os.Stderr
+	}
 	loginst.Close()
-	loginst.Init(path, timeout)
-	log.SetOutput(io.MultiWriter(os.Stdout, &loginst)) // console/file multiout
+	if path != "" {
+		loginst.Init(path, TTL_LOG)
+		o2 = &loginst
+	}
+	switch {
+	case o1 != nil && o2 != nil:
+		log.SetOutput(io.MultiWriter(o1, o2))
+	case o1 != nil && o2 == nil:
+		log.SetOutput(o1)
+	case o1 == nil && o2 != nil:
+		log.SetOutput(o2)
+	}
 	//log.SetFlags(log.LstdFlags | log.Lshortfile)
 }
 
@@ -242,6 +260,7 @@ func ClearLog() {
 	loginst.Close()
 }
 
+var TTL_LOG int = 300 // 5min
 var loginst FileLog
 
 type FileLog struct {
@@ -249,9 +268,10 @@ type FileLog struct {
 	FileHandle *os.File
 	mu         sync.Mutex
 
-	timeout  time.Duration
-	lastUsed time.Time
-	timer    *time.Timer
+	timeout   time.Duration
+	lastUsed  time.Time
+	lastFlush time.Time
+	timer     *time.Timer
 }
 
 func (l *FileLog) Init(path string, timeout int) {
@@ -272,6 +292,8 @@ func (l *FileLog) Init(path string, timeout int) {
 	} else {
 		l.timeout = time.Duration(timeout) * time.Second // timeout is second
 	}
+	l.lastUsed = time.Now()
+	l.lastFlush = time.Now()
 }
 
 func (l *FileLog) Write(p []byte) (int, error) {
@@ -291,6 +313,10 @@ func (l *FileLog) Write(p []byte) (int, error) {
 	}
 	n, err := l.FileHandle.Write(p)
 	l.lastUsed = time.Now()
+	if time.Since(l.lastFlush) > l.timeout {
+		l.FileHandle.Sync()
+		l.lastFlush = time.Now()
+	}
 
 	// close timer
 	if l.timer == nil {

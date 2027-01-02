@@ -37,7 +37,7 @@ struct TP2 {
     func Verify(order uint8, data []byte, mac []byte) (bool, error)
 }
 
-func RegisterLog(path string, toutsec int)
+func RegisterLog(path string, outname string)
 func ClearLog()
 
 var ERR_NOTINIT error
