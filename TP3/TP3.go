@@ -41,6 +41,7 @@ const (
 )
 
 var TTL_TP3 int64 = 7200        // 2hrs
+var GC_POOL int = 65536         // 64k sessions
 var GC_TICK int64 = 600         // 10min
 var GC_CUTOFF int64 = 36 * 3600 // 36hrs
 
@@ -99,6 +100,10 @@ type TP3Session struct {
 func (ses *TP3Session) genkey(macm *Bencrypt.MacMaster, dir byte, ts []byte, cnt []byte) ([]byte, []byte, error) {
 	// unmask masterkey
 	ses.lock.Lock()
+	if ses.mask == nil || len(ses.MasterKey) == 0 {
+		ses.lock.Unlock()
+		return nil, nil, errors.New("session not initialized")
+	}
 	mkey, err := ses.mask.XOR(ses.MasterKey)
 	defer Bencrypt.Clear(mkey)
 	ses.lock.Unlock()
@@ -748,13 +753,14 @@ func (svr *TP3Server) gcSessions() {
 		if !svr.isGC.Load() {
 			return
 		}
-		cutoff := time.Now().Unix() - GC_CUTOFF
+		connOff := time.Now().Unix() - TTL_TP3
+		actOff := time.Now().Unix() - GC_CUTOFF
 
 		// cleanup handshake sessions
 		svr.lock.Lock()
 		for uid, hs := range svr.Connecting {
 			hs.lock.Lock()
-			expired := hs.lastUsed < cutoff
+			expired := hs.lastUsed < connOff
 			if expired {
 				Bencrypt.Clear(hs.mkey)
 				hs.mkey = nil
@@ -773,7 +779,7 @@ func (svr *TP3Server) gcSessions() {
 		// cleanup active sessions
 		for uid, ses := range svr.Active {
 			ses.lock.Lock()
-			expired := ses.lastUsed < cutoff
+			expired := ses.lastUsed < actOff
 			if expired {
 				Bencrypt.Clear(ses.MasterKey)
 				ses.MasterKey = nil
@@ -859,8 +865,8 @@ func (svr *TP3Server) NewConn() (uint64, []byte, []byte, error) {
 	if svr.mask == nil || len(svr.auth) == 0 || len(svr.salt) != 32 || len(svr.svrPub) == 0 || svr.Connecting == nil || svr.Active == nil {
 		return 0, nil, nil, errors.New("server not initialized")
 	}
-	if uint64(len(svr.Connecting))+uint64(len(svr.Active)) >= uint64(7)<<61 {
-		return 0, nil, nil, errors.New("uid space full") // 87.5% of U64 space
+	if len(svr.Connecting)+len(svr.Active) >= GC_POOL {
+		return 0, nil, nil, errors.New("uid space full")
 	}
 
 	// pick unused UID
