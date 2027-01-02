@@ -76,6 +76,36 @@ struct TP3Server {
 #### Java
 
 ```java
+int MAC_SHA3256
+int MAC_SHA3512
+
+int HASH_SHA3
+int HASH_ARG2_LOW
+int HASH_ARG2_ST
+
+int SYM_GCM1
+int SYM_GCMX1
+
+int ASYM_ECC1
+int ASYM_PQC1
+
+int STAGE_NONE
+int STAGE_STARTED
+int STAGE_M1SENT
+int STAGE_M2SENT
+int STAGE_M3SENT
+int STAGE_ERROR
+
+class TP3Client {
+    int Status
+    int Mode
+    long UID // u64 bit pattern
+
+    byte[] HandshakeM1(byte[] m1, byte[] sign, byte[] secret, boolean verify)
+    void HandshakeM3(byte[] m3)
+    byte[] Encrypt(byte[] data)
+    byte[] Decrypt(byte[] data)
+}
 ```
 
 #### Protocol

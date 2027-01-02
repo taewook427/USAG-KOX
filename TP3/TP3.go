@@ -41,7 +41,7 @@ const (
 )
 
 var TTL_TP3 int64 = 7200        // 2hrs
-var GC_TICK int64 = 180         // 180s
+var GC_TICK int64 = 600         // 10min
 var GC_CUTOFF int64 = 36 * 3600 // 36hrs
 
 // hashmac, pwhash, sym, asym
