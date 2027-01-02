@@ -3,6 +3,7 @@ package TP1
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -76,11 +77,30 @@ func GetPath() string {
 }
 
 func CleanPath(path string) string {
-	replaceChars := []string{"\\", "/", ":", "*", "?", "\"", "<", ">", "|"}
-	for _, char := range replaceChars {
-		path = strings.ReplaceAll(path, char, "_")
+	if path == "" {
+		return ""
 	}
-	return path
+	allDots := true
+	out := []byte(path)
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		if c != '.' {
+			allDots = false
+		}
+		if c < 0x20 {
+			out[i] = '_'
+		} else {
+			switch c {
+			case '\\', '/', ':', '*', '?', '"', '<', '>', '|', 0x7f:
+				out[i] = '_'
+			}
+		}
+	}
+	if allDots {
+		return strings.Repeat("_", len(path))
+	} else {
+		return string(out)
+	}
 }
 
 func TempPath() string {
@@ -293,7 +313,7 @@ func (p *TP1) handshakeSend() ([]byte, []byte, []byte, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if !bytes.Equal(peerHash, verifyHash) {
+	if !hmac.Equal(peerHash, verifyHash) {
 		return nil, nil, nil, errors.New("receiver authentication failed")
 	}
 	return peerPub, myPub, myPriv, nil
@@ -410,7 +430,7 @@ func (p *TP1) handshakeReceive() ([]byte, []byte, []byte, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if !bytes.Equal(peerHash, verifyHash) {
+	if !hmac.Equal(peerHash, verifyHash) {
 		return nil, nil, nil, errors.New("sender authentication failed")
 	}
 	return peerPub, myPub, myPriv, nil

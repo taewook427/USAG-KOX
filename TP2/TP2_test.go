@@ -111,7 +111,7 @@ func TestTP2(t *testing.T) {
 	}
 
 	// logger test
-	RegisterLog("./test.txt", -1)
+	RegisterLog("./test.txt", "stdout")
 	defer ClearLog()
 	log.Println("Hello, world!")
 

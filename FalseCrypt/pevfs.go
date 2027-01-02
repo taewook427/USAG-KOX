@@ -226,9 +226,8 @@ func (p *PEVFS) Init(vu VUser, vf VFile, vm map[uint64]VMeta, sl uint8, kl uint8
 	p.Root = vf
 	if vm == nil {
 		vm = make(map[uint64]VMeta)
-	} else {
-		p.Meta = vm
 	}
+	p.Meta = vm
 	p.SecureLvl = sl
 	p.Keylen = kl
 	p.Mask = Bencrypt.GetMasker(-1)

@@ -6,7 +6,7 @@ require (
 	fyne.io/fyne/v2 v2.8.5
 	github.com/k-atusa/USAG-Lib v1.6.7
 	github.com/klauspost/compress v1.21.0
-	github.com/ncruces/zenity v0.10.15
+	github.com/ncruces/zenity v0.10.16
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/image v0.49.0
 )
@@ -41,7 +41,7 @@ require (
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
 	github.com/nicksnyder/go-i18n/v2 v2.5.1 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
-	github.com/randall77/makefat v0.0.0-20260406194835-1b91746796b7 // indirect
+	github.com/randall77/makefat v0.0.0-20261123224909-984af5037a54 // indirect
 	github.com/rymdport/portal v0.4.2 // indirect
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect

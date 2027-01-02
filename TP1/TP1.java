@@ -21,6 +21,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.security.MessageDigest;
 
 public class TP1 {
     // Operation Mode
@@ -284,7 +285,7 @@ public class TP1 {
         byte[] verifyHash = hm.KDF(verifySrc, peerNonce)[0];
         Bencrypt.Clear(shs);
         Bencrypt.Clear(verifySrc);
-        if (!Arrays.equals(peerHash, verifyHash)) {
+        if (!MessageDigest.isEqual(peerHash, verifyHash)) {
             util.Clear();
             throw new Exception("receiver authentication failed");
         }
@@ -371,7 +372,7 @@ public class TP1 {
         byte[] verifyHash = hm.KDF(verifySrc, peerNonce)[0];
         Bencrypt.Clear(shs);
         Bencrypt.Clear(verifySrc);
-        if (!Arrays.equals(peerHash, verifyHash)) {
+        if (!MessageDigest.isEqual(peerHash, verifyHash)) {
             util.Clear();
             throw new Exception("sender authentication failed");
         }
