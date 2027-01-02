@@ -1,4 +1,4 @@
-# USAG-KOX v1.4.1
+# USAG-KOX v1.4.2
 
 Universal Security Assistant Gear - Ko Extension
 
